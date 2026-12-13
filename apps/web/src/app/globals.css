@@ -433,8 +433,25 @@ textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
 }
 
 .bb-page-shell {
-  width: min(100%, 112rem);
+  width: min(100%, 88rem);
   margin-inline: auto;
+}
+
+.bb-viewport-section {
+  min-height: calc(100vh - 4.5rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: clamp(3rem, 6vh, 5rem);
+}
+
+.bb-timeline-spine {
+  background: linear-gradient(
+    180deg,
+    var(--color-accent) 0%,
+    color-mix(in srgb, var(--color-accent) 45%, var(--color-border)) 55%,
+    var(--color-border) 100%
+  );
 }
 
 .bb-brain-view {
@@ -549,8 +566,20 @@ textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
 .prose blockquote { border-left: 3px solid var(--color-accent); padding-left: 1em; color: var(--color-muted); margin: 0.5em 0; }
 .prose ul, .prose ol { padding-left: 1.5em; margin: 0.5em 0; }
 .prose li { margin: 0.25em 0; }
-.prose a { color: var(--color-accent); text-decoration: underline; }
+.prose a { color: var(--color-foreground); font-weight: 500; text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 3px; }
+.prose a:hover { color: var(--color-accent-hover); }
 .prose table { border-collapse: collapse; width: 100%; margin: 0.5em 0; }
 .prose th, .prose td { border: 1px solid var(--color-border); padding: 6px 12px; text-align: left; }
 .prose th { background: var(--color-surface); }
 .prose img { max-width: 100%; border-radius: 8px; }
+
+/* Editorial spacing for public documentation and FAQ */
+.bb-docs-prose h2 { font-size: 1.5rem; line-height: 1.3; margin-top: 0; margin-bottom: 0.85rem; }
+.bb-docs-prose h3 { font-size: 1.125rem; line-height: 1.4; margin-top: 2rem; margin-bottom: 0.65rem; }
+.bb-docs-prose p { margin: 1.05rem 0; line-height: 1.85; color: var(--color-muted); }
+.bb-docs-prose strong { color: var(--color-foreground); font-weight: 600; }
+.bb-docs-prose ul, .bb-docs-prose ol { margin: 1.05rem 0; padding-left: 1.5rem; color: var(--color-muted); }
+.bb-docs-prose li { margin: 0.5rem 0; line-height: 1.75; }
+.bb-docs-prose table { margin: 1.5rem 0; font-size: 0.875rem; }
+.bb-docs-prose th, .bb-docs-prose td { padding: 10px 14px; line-height: 1.6; }
+.bb-docs-prose td { color: var(--color-muted); }

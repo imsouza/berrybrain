@@ -56,12 +56,14 @@ There is no central BerryBrain account, SaaS tenant, billing gate, demo mode, or
 
 ## What BerryBrain Is
 
-BerryBrain is not just a Markdown editor with AI bolted on. The product goal is to behave like a **real second brain**:
+**BerryBrain** is the flagship, self-hosted cognitive workspace built on top of the **BerryBrain Architecture**—a portable knowledge-governance and retrieval architecture that can also be implanted into **any RAG system** (LangChain, LlamaIndex, `pgvector`, Qdrant, Chroma, or custom microservices) to eliminate stale "zombie knowledge" after document edits/deletions and filter unvalidated extraction noise.
+
+As a product, BerryBrain is not just a Markdown editor with AI bolted on. Its goal is to behave like a **real second brain**:
 
 - capture notes without friction;
 - assimilate concepts from real note content;
 - detect relationships between notes, concepts, topics, entities, gaps, and insights;
-- maintain a dynamic knowledge graph;
+- maintain a dynamic knowledge graph that heals automatically when notes are edited or deleted;
 - answer questions using evidence from the user's vault;
 - expose what the system did, why it did it, and what evidence supports each conclusion.
 
