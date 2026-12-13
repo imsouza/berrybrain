@@ -29,9 +29,9 @@ from berrybrain_api.security import (
     audit_event,
     create_otp,
     create_user_session,
-    device_token,
     hash_password,
     login_source,
+    new_device_token,
     normalize_email,
     record_attempt,
     require_session_user,
@@ -245,12 +245,12 @@ def _set_auth_cookies(
 
 
 def _remember_device(
-    request: Request, response: Response, email: str, remember_me: bool = True
+    response: Response, user: UserRecord, remember_me: bool = True
 ) -> None:
     settings = get_settings()
     response.set_cookie(
         DEVICE_COOKIE_NAME,
-        device_token(request, settings, email),
+        new_device_token(settings, user.email),
         httponly=True,
         secure=settings.session_secure_cookie,
         samesite="lax",
@@ -332,7 +332,7 @@ def setup_admin(
             session, settings, request, user, remember_me=True
         )
         _set_auth_cookies(response, session_token, csrf_token, remember_me=True)
-        _remember_device(request, response, admin_email)
+        _remember_device(response, user)
         record_attempt(session, request, "setup", admin_email, True)
         return {
             "status": "configured",
@@ -476,7 +476,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
             csrf_token,
             remember_me=payload.remember_me,
         )
-        _remember_device(request, response, email, payload.remember_me)
+        _remember_device(response, user, payload.remember_me)
         record_attempt(session, request, "login", email, True, source=source)
         audit_event(session, request, "LOGIN_COMPLETED", user, "user", str(user.id))
         return {
@@ -509,7 +509,7 @@ def verify_2fa(
         _set_auth_cookies(
             response, session_token, csrf_token, remember_me=payload.remember_me
         )
-        _remember_device(request, response, email, payload.remember_me)
+        _remember_device(response, user, payload.remember_me)
         record_attempt(session, request, "verify_2fa", email, True)
         audit_event(session, request, "LOGIN_COMPLETED", user, "user", str(user.id))
         return {

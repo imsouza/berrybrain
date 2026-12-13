@@ -350,9 +350,9 @@ def known_device(request: Request, settings: Settings, email: str) -> str:
     return ""
 
 
-def device_token(request: Request, settings: Settings, email: str) -> str:
+def new_device_token(settings: Settings, email: str) -> str:
     """Cookie value that only separates login failures; it grants no access."""
-    device = known_device(request, settings, email) or secrets.token_urlsafe(16)
+    device = secrets.token_urlsafe(16)
     return f"{device}.{_device_signature(settings, email, device)}"
 
 

@@ -335,7 +335,9 @@ class LoginLimits(DatabaseCase):
         self.assertEqual(self.login(proxy, self.PASSWORD)[0], 429)
         status, response = self.login(proxy, self.PASSWORD, cookies=device)
         self.assertEqual(status, 200)
-        self.assertEqual(self.cookies(response, "bb_device"), device)
+        renewed = self.cookies(response, "bb_device")
+        self.assertNotEqual(renewed, device)
+        self.assertEqual(self.login(proxy, cookies=renewed)[0], 401)
 
     def test_a_known_browser_has_its_own_limit(self):
         device = self.cookies(self.login("192.0.2.1", self.PASSWORD)[1], "bb_device")
