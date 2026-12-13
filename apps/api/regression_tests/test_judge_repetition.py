@@ -168,6 +168,21 @@ class JudgeRepetition(unittest.TestCase):
         self.cycle(3)
         self.assertEqual(self.model.await_count, 3)
 
+    def test_an_invalid_stored_verdict_is_judged_once_more(self):
+        self.cycle(2)
+        for calls, status in enumerate(("best", "", ")"), start=4):
+            with self.subTest(status=status):
+                with self.sessions() as session:
+                    session.scalar(select(GraphEdgeRecord)).quality_gate_status = status
+                    session.commit()
+                self.cycle(3)
+                self.assertEqual(self.model.await_count, calls)
+                with self.sessions() as session:
+                    self.assertEqual(
+                        session.scalar(select(GraphEdgeRecord.quality_gate_status)),
+                        "review",
+                    )
+
     def test_changed_content_source_or_policy_is_judged_once_more(self):
         self.cycle(2)
         self.touch(GraphEdgeRecord, reason="They share a mechanism.")
