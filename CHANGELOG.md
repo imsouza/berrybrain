@@ -42,8 +42,9 @@ All notable BerryBrain changes are documented here.
   (`BERRYBRAIN_TRUSTED_PROXY_HOPS`) instead of one that the client can choose.
 - Refuse every example value of the API token and session secret in production.
 - Wrong passwords block the address that sent them, not the account: a stranger
-  can no longer lock the owner out or end open sessions. Guessing from many
-  addresses has a limit per account.
+  can no longer end open sessions. A browser that has already logged in has its
+  own count, so it is not blocked by others behind the same proxy. Guessing from
+  many addresses has a limit per account.
 - Refuse to store provider keys without `BERRYBRAIN_SESSION_SECRET` instead of
   using a key written in the source code.
 - Install exact Python versions (`constraints.txt`) in the images and in CI, and

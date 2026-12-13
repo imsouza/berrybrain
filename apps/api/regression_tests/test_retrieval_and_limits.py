@@ -243,13 +243,13 @@ class LoginLimits(DatabaseCase):
             change.start()
             self.addCleanup(change.stop)
 
-    def login(self, address, password="wrong", email="owner@example.test"):
+    def login(self, address, password="wrong", email="owner@example.test", cookies=""):
         """Return the HTTP status and, after a login, the response."""
         request = Request(
             {
                 "type": "http",
                 "method": "POST",
-                "headers": [],
+                "headers": [(b"cookie", cookies.encode())],
                 "client": (address, 1),
             }
         )
@@ -261,6 +261,15 @@ class LoginLimits(DatabaseCase):
         except HTTPException as error:
             return error.status_code, None
         return 200, response
+
+    @staticmethod
+    def cookies(response, *names):
+        values = [
+            value.decode().split(";")[0]
+            for name, value in response.raw_headers
+            if name == b"set-cookie"
+        ]
+        return "; ".join(v for v in values if not names or v.split("=")[0] in names)
 
     def age_attempts(self, minutes):
         for attempt in self.session.query(LoginAttemptRecord):
@@ -277,11 +286,7 @@ class LoginLimits(DatabaseCase):
 
     def test_open_sessions_survive_wrong_passwords(self):
         _, response = self.login("192.0.2.1", self.PASSWORD)
-        cookies = "; ".join(
-            value.decode().split(";")[0]
-            for name, value in response.raw_headers
-            if name == b"set-cookie"
-        )
+        cookies = self.cookies(response)
         for _ in range(10):
             self.login("198.51.100.9")
             self.login("192.0.2.1")
@@ -320,6 +325,51 @@ class LoginLimits(DatabaseCase):
         statuses = [self.login(f"198.51.100.{n}")[0] for n in range(limit + 1)]
         self.assertEqual(statuses, [401] * limit + [429])
         self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 200)
+
+    def test_a_known_browser_does_not_share_the_failures_of_its_proxy(self):
+        """Without client addresses, every visitor comes from the same proxy."""
+        proxy = "172.18.0.5"
+        device = self.cookies(self.login(proxy, self.PASSWORD)[1], "bb_device")
+        for _ in range(60):
+            self.login(proxy)
+        self.assertEqual(self.login(proxy, self.PASSWORD)[0], 429)
+        status, response = self.login(proxy, self.PASSWORD, cookies=device)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.cookies(response, "bb_device"), device)
+
+    def test_a_known_browser_has_its_own_limit(self):
+        device = self.cookies(self.login("192.0.2.1", self.PASSWORD)[1], "bb_device")
+        statuses = [self.login(f"198.51.100.{n}", cookies=device)[0] for n in range(7)]
+        self.assertEqual(statuses, [401] * 5 + [429] * 2)
+
+    def test_a_device_cookie_works_only_for_its_account_and_signature(self):
+        device = self.cookies(self.login("192.0.2.1", self.PASSWORD)[1], "bb_device")
+        for email, cookie in (
+            ("other@example.test", device),
+            ("owner@example.test", device[:-1] + ("0" if device[-1] != "0" else "1")),
+            ("owner@example.test", "bb_device=chosen"),
+            ("owner@example.test", "bb_device=."),
+            ("owner@example.test", ""),
+        ):
+            request = Request(
+                {
+                    "type": "http",
+                    "headers": [(b"cookie", cookie.encode())],
+                    "client": ("198.51.100.9", 1),
+                }
+            )
+            with self.subTest(email=email, cookie=cookie):
+                self.assertEqual(
+                    security.login_source(request, self.settings, email),
+                    "198.51.100.9",
+                )
+
+    def test_a_device_cookie_alone_gives_no_access(self):
+        device = self.cookies(self.login("192.0.2.1", self.PASSWORD)[1], "bb_device")
+        request = Request({"type": "http", "headers": [(b"cookie", device.encode())]})
+        self.assertIsNone(
+            security.get_session_user(self.session, self.settings, request)
+        )
 
     def test_an_administrator_lock_still_applies(self):
         self.user.locked_until = datetime.now(UTC) + timedelta(days=1)
