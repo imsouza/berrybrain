@@ -11,10 +11,10 @@ RUN apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
-COPY apps/api/pyproject.toml /tmp/berrybrain-api/pyproject.toml
+COPY apps/api/pyproject.toml apps/api/constraints.txt /tmp/berrybrain-api/
 RUN mkdir -p /tmp/berrybrain-api/src/berrybrain_api \
     && touch /tmp/berrybrain-api/src/berrybrain_api/__init__.py \
-    && pip install --no-cache-dir /tmp/berrybrain-api
+    && pip install --no-cache-dir -c /tmp/berrybrain-api/constraints.txt /tmp/berrybrain-api
 COPY apps/api ./apps/api
 RUN pip install --no-cache-dir --no-deps --force-reinstall ./apps/api
 RUN if [ "$BERRYBRAIN_PREFETCH_WHISPER_MODEL" = "true" ]; then \

@@ -1,10 +1,25 @@
-# Incorporating the BerryBrain Architecture into Your Project
+# Incorporating the BerryBrain Architecture into Any RAG System or Project
 
-BerryBrain is designed so its **knowledge governance and retrieval engine** is cleanly decoupled from its Next.js presentation layer. External developers, research teams, and AI application builders can incorporate BerryBrain in **three complementary ways**:
+To understand how to use or integrate BerryBrain, start with one foundational distinction:
 
-1. **Mode 1 — Headless Cognitive Sidecar (`Docker Compose + REST API v1`)**: Run `api` + `worker` (+ optional `hipporag`) alongside your own Python, TypeScript/Node.js, Go, Rust, CLI, editor plugin, or internal agent backend, authenticating via owner-issued expiring `ServiceBearer` tokens.
-2. **Mode 2 — Domain & Cognitive Skill Extension (`skills/*.md` + `GET /api/v1/ai/skills`)**: Add or query domain-specific Markdown Agent Skills alongside BerryBrain's **1,576 standardized skills**, enforcing structured synthesis without letting parametric model priors override canonical vault evidence.
-3. **Mode 3 — Adopting the 5-Invariant Architectural Blueprint**: Implement BerryBrain's core consistency, provenance, ontology-gate, reversible-feedback, and two-tier retrieval contracts directly inside an existing RAG, PKM, or agent-memory stack.
+- **The BerryBrain Architecture** is a **portable, model-agnostic RAG and knowledge-governance architecture**. It solves the structural failures of conventional RAG systems—*zombie knowledge* left behind after document edits or deletions, unvalidated graph noise, opaque hallucinations without source provenance, irreversible model-weight pollution from user feedback, and rigid retrieval budgets. **You can implant the BerryBrain Architecture into any RAG pipeline, AI agent memory, or enterprise search system.**
+- **BerryBrain (The Product)** is the **flagship, self-hosted cognitive workspace built on top of the BerryBrain Architecture**. It turns local Markdown vaults, PDFs, OCR images, and audio/video transcripts into an explainable knowledge system with an interactive semantic graph, supervised Ask & Action Plans, 1,576 Markdown Agent Skills, 1-click Local/Cloud AI setup, and 24-hour web-grounded enrichment.
+
+Because the **knowledge governance and retrieval engine** is cleanly decoupled from the Next.js workspace UI, developers, researchers, and AI teams can adopt BerryBrain in **three complementary ways**:
+
+1. **Mode 1 — Headless Cognitive Sidecar (`Docker Compose + REST API v1`)**: Run BerryBrain's `api` + `worker` (+ optional `hipporag`) as a ready-made RAG and knowledge-graph engine alongside your Python, TypeScript/Node.js, Go, Rust, CLI, editor plugin, or agent backend using expiring `ServiceBearer` tokens.
+2. **Mode 2 — Domain & Cognitive Skill Extension (`skills/*.md` + `GET /api/v1/ai/skills`)**: Plug into BerryBrain's **1,576 standardized Markdown Agent Skills** (or drop in your own `.md` domain protocols) to enforce structured synthesis where canonical source evidence always overrides parametric model memory.
+3. **Mode 3 — Direct RAG Blueprint Implantation (5 Core Invariants in Any Stack)**: Implant the BerryBrain Architecture directly inside your existing LangChain, LlamaIndex, pgvector, Qdrant, Chroma, or custom RAG database by adopting its five consistency invariants.
+
+### At a Glance: Standard RAG vs. The BerryBrain Architecture
+
+| Common RAG Failure Mode | What Standard RAG Does | What the BerryBrain Architecture Does |
+| --- | --- | --- |
+| **Source edits & deletions (*Zombie Knowledge*)** | Old vector chunks, stale triples, and broken summaries stay in the index or require expensive full re-indexing. | **Dependency-propagating provenance repair**: strips only the edited source's provenance, recomputes shared support from surviving sources, and purges orphaned nodes/insights in sub-seconds. |
+| **Unfiltered extraction noise** | Raw LLM OpenIE triples and speculative links are dumped directly into retrieval. | **Ontology + Judge Admission Gate**: validates SKOS/PROV-O/OWL/SHACL domain/range rules and a Judge rubric (deterministic, single-model, or committee), quarantining weak candidates outside RAG. |
+| **Opaque confidence & citations** | Displays raw cosine similarity or uncalibrated LLM "confidence" as if it were truth probability. | **Descriptive Evidence Support**: reports the mean of distinct recorded signals plus a bounded-signal interval only on derived artifacts, paired with exact `[Title](bbref:<id>)` provenance. |
+| **User feedback & corrections** | Either ignored on future runs or requires costly, irreversible weight fine-tuning. | **Reversible Policy Ledger (`model_weights_updated=false`)**: stores append-only, source-scoped confirm/ignore/delete rules that prevent rejected noise from resurfacing while keeping undo instant. |
+| **Multi-hop retrieval trade-offs** | Uses a fixed top-$k$ vector lookup that misses multi-hop bridges, or runs heavy graph traversal everywhere. | **Corpus-Aware Two-Tier Retrieval**: sub-second Hybrid-RRF for direct lookup; candidate-pool expansion + local Cross-Encoder reranking + explicit link traversal for complex synthesis. |
 
 ```mermaid
 flowchart LR

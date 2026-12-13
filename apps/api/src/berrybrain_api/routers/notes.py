@@ -47,7 +47,17 @@ from berrybrain_api.models import (
     SettingRecord,
     VaultRecord,
 )
-from berrybrain_api.sync import remove_note_record, sync_note_record
+from berrybrain_api.note_links import (
+    NoteLinkChange,
+    note_lookup_key,
+    read_note_text,
+    rewrite_internal_links,
+)
+from berrybrain_api.sync import (
+    remove_note_record,
+    sync_note_record,
+    vault_id_for_note_path,
+)
 from berrybrain_api.vault import (
     create_note,
     delete_note,
@@ -87,6 +97,8 @@ class UpdateNoteRequest(BaseModel):
 
 class RenameNoteRequest(BaseModel):
     title: str = Field(min_length=1, max_length=160)
+    # Automatic renames must not edit the text the author wrote.
+    update_heading: bool = True
 
 
 class MoveNoteRequest(BaseModel):
@@ -721,7 +733,12 @@ def rename_note_endpoint(note_path: str, payload: RenameNoteRequest) -> dict:
     from berrybrain_api.models import NoteRecord
 
     settings = get_settings()
-    result = rename_note(settings.vault_path, note_path, payload.title)
+    result = rename_note(
+        settings.vault_path,
+        note_path,
+        payload.title,
+        update_heading=payload.update_heading,
+    )
     with SessionLocal() as session:
         record = session.execute(
             select(NoteRecord).where(NoteRecord.path == note_path)
@@ -755,7 +772,20 @@ def rename_note_endpoint(note_path: str, payload: RenameNoteRequest) -> dict:
                 origin="notes_api",
             )
             session.commit()
-            _update_internal_links(session, note_path, new_path)
+            _update_internal_links(
+                session,
+                [
+                    NoteLinkChange(
+                        old_path=note_path,
+                        new_path=record.path,
+                        old_title=previous_title,
+                        new_title=record.title,
+                    )
+                ],
+            )
+            # The renamed note may link to itself.
+            session.refresh(record)
+            result = read_note(settings.vault_path, record.path)
             affected = affected_job_types_for_note_update(
                 previous_content, record.content, record.path
             )
@@ -842,7 +872,17 @@ def _move_note(note_path: str, payload: MoveNoteRequest, *, actor_type: str) -> 
                 origin="notes_api",
             )
             session.commit()
-            _update_internal_links(session, old_rel, new_rel)
+            _update_internal_links(
+                session,
+                [
+                    NoteLinkChange(
+                        old_path=old_rel,
+                        new_path=record.path,
+                        old_title=previous_title,
+                        new_title=record.title,
+                    )
+                ],
+            )
             enqueue_note_changed_jobs(
                 session,
                 record.path,
@@ -925,30 +965,50 @@ def delete_note_endpoint(note_path: str) -> dict:
     return {**result, "graphMaintenanceJobsCreated": jobs_created}
 
 
-def _update_internal_links(session, old_path: str, new_path: str) -> None:
-    from sqlalchemy import select
+def _update_internal_links(session, changes: list[NoteLinkChange]) -> None:
+    """Rewrite links to renamed or moved notes in the files currently on disk.
 
-    from berrybrain_api.models import NoteRecord
-    from berrybrain_api.vault import resolve_note_path
-
-    if old_path == new_path:
-        return
-
+    The indexed copy can be older than the file when another editor is in use,
+    so it is never written back to the vault.
+    """
     settings = get_settings()
-    rows = session.execute(select(NoteRecord)).scalars().all()
-    old_ref = f"[[{old_path}]]"
-    new_ref = f"[[{new_path}]]"
-    for row in rows:
-        if old_ref not in (row.content or ""):
+    changed_paths = {change.new_path for change in changes}
+    records = {row.path: row for row in session.scalars(select(NoteRecord))}
+    other_note_keys = {
+        key
+        for path, row in records.items()
+        if path not in changed_paths
+        for key in (note_lookup_key(row.title), note_lookup_key(path))
+    }
+    for item in list_markdown_notes(settings.vault_path):
+        path = str(item["path"])
+        absolute = resolve_note_path(settings.vault_path, path)
+        try:
+            vault_id_for_note_path(session, path)
+            current = read_note_text(absolute)
+        except (OSError, UnicodeDecodeError, ValueError):
+            # Quarantined namespaces and unreadable files belong to the vault
+            # scan; a rename elsewhere must neither fail on nor change them.
             continue
-        updated_content = row.content.replace(old_ref, new_ref)
-        abs_path = resolve_note_path(settings.vault_path, row.path)
-        if abs_path.exists():
-            atomic_write_text(abs_path, updated_content)
-            record = sync_note_record(session, settings.vault_path, row.path)
-            enqueue_note_changed_jobs(
-                session, record.path, "NOTE_UPDATED", record.content_hash
-            )
+        updated = rewrite_internal_links(current, changes, other_note_keys)
+        if updated == current:
+            continue
+        atomic_write_text(absolute, updated)
+        row = records.get(path)
+        if row is None:
+            # Not indexed yet: the next vault scan creates it and its jobs.
+            continue
+        previous_content = row.content
+        record = sync_note_record(session, settings.vault_path, path)
+        enqueue_note_changed_jobs(
+            session,
+            record.path,
+            "NOTE_UPDATED",
+            record.content_hash,
+            affected_job_types=affected_job_types_for_note_update(
+                previous_content, record.content, record.path
+            ),
+        )
     session.commit()
 
 

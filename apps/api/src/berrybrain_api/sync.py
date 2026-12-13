@@ -8,11 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from berrybrain_api.filesystem import serialized_vault
+from berrybrain_api.insight_lifecycle import release_note
 from berrybrain_api.models import AskActionPlanRecord, NoteRecord, VaultRecord
+from berrybrain_api.note_links import title_from_markdown
 from berrybrain_api.vault import (
     parse_markdown_note,
     planned_ask_note_in_vault_path,
     planned_ask_note_path,
+    read_utf8_note,
     resolve_note_path,
 )
 
@@ -41,10 +44,10 @@ def sync_note_record(
     evidence_status: str | None = None,
 ) -> NoteRecord:
     path = resolve_note_path(vault_path, note_path)
-    content = path.read_text(encoding="utf-8")
+    content = read_utf8_note(path)
     metadata = parse_markdown_note(content)
     relative_path = path.relative_to(vault_path.resolve()).as_posix()
-    title = title_from_markdown(metadata.body) or path.stem.replace("-", " ").title()
+    title = title_from_markdown(content) or path.stem.replace("-", " ").title()
 
     record = session.execute(
         select(NoteRecord).where(NoteRecord.path == relative_path)
@@ -114,6 +117,7 @@ def sync_note_record(
 
         queue_vector_cleanup(session, record)
         _detach_note_graph_provenance(session, record.id, delete_note_node=True)
+        release_note(session, record.id, title=record.title, path=record.path)
         record.evidence_status = "draft"
     elif record.content_hash and record.content_hash != metadata.content_hash:
         from berrybrain_api.vector_cleanup import queue_vector_cleanup
@@ -129,6 +133,14 @@ def sync_note_record(
         )
         if EXPAND_KNOWLEDGE_GRAPH in affected_job_types:
             _detach_note_graph_provenance(session, record.id, delete_note_node=False)
+            release_note(
+                session,
+                record.id,
+                title=record.title,
+                path=record.path,
+                previous_content=record.content,
+                current_content=content,
+            )
 
     record.title = title
     record.vault_id = vault_id_for_note_path(session, relative_path)
@@ -242,6 +254,7 @@ def remove_note_record(
         session.delete(emb)
 
     _detach_note_graph_provenance(session, note_id, delete_note_node=True)
+    release_note(session, note_id, title=record.title, path=record.path)
 
     attachments = list(
         session.scalars(
@@ -324,14 +337,6 @@ def _integer_list(raw: str | None) -> set[int]:
         except (TypeError, ValueError):
             continue
     return result
-
-
-def title_from_markdown(body: str) -> str | None:
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("# "):
-            return stripped[2:].strip() or None
-    return None
 
 
 def string_frontmatter(

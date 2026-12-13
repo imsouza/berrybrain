@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from berrybrain_api.sync import (
     vault_id_for_note_path,
 )
 from berrybrain_api.vault import content_hash, ensure_vault
+
+logger = logging.getLogger(__name__)
 
 VAULT_ROOT_MARKER = ".berrybrain-vault-root"
 VAULT_ROOT_MARKER_CONTENT = "BerryBrain vault root v1\n"
@@ -97,6 +100,7 @@ def scan_vault(session: Session, vault_path: Path) -> dict[str, int]:
         "deleted": 0,
         "jobs_created": 0,
         "quarantined": 0,
+        "unreadable": 0,
     }
     seen_paths: set[str] = set()
 
@@ -111,7 +115,16 @@ def scan_vault(session: Session, vault_path: Path) -> dict[str, int]:
             result["quarantined"] += 1
             continue
         seen_paths.add(relative_path)
-        current_hash = content_hash(path.read_text(encoding="utf-8"))
+        try:
+            current_hash = content_hash(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as exc:
+            # One bad file must not stop the others from being synchronized.
+            # Its previous index record, if any, stays until it is readable.
+            result["unreadable"] += 1
+            logger.warning(
+                "Skipped unreadable note %s (%s)", relative_path, type(exc).__name__
+            )
+            continue
         existing = existing_records.get(relative_path)
 
         if existing is None:

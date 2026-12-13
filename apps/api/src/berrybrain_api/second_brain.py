@@ -4,7 +4,6 @@ import json
 import re
 from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -70,14 +69,27 @@ from berrybrain_api.graph_expansion import (  # noqa: F401
     _upsert_graph_edge,
     _upsert_note_node,
     delete_graph_node,
-    expand_knowledge_graph,
     set_edge_status,
     set_edge_user_notes,
     set_node_status,
     set_node_user_notes,
 )
+from berrybrain_api.graph_expansion import (
+    expand_knowledge_graph as _expand_knowledge_graph,
+)
+from berrybrain_api.graph_feedback import feedback_snapshot
 from berrybrain_api.graph_ontology import validate_node_name
 from berrybrain_api.graph_semantic_service import quarantine_generated_candidate
+from berrybrain_api.insight_lifecycle import (
+    CONTENT_LIFETIME,
+    CONTENT_MODEL,
+    CONTENT_PROVIDER,
+    DECIDED_STATUSES,
+    ContentInsights,
+    drop_missing_notes,
+    remove_insight_nodes,
+    stabilize_feedback_keys,
+)
 from berrybrain_api.models import (
     ChunkRecord,
     ConceptRecord,
@@ -88,8 +100,10 @@ from berrybrain_api.models import (
     InsightRecord,
     NoteRecord,
 )
+from berrybrain_api.note_links import note_lookup_key
 
 PROMPT_VERSION = "graph-expand.deterministic.v1"
+MAX_INSIGHT_TARGETS = 8
 STOPWORDS = {
     "a",
     "about",
@@ -112,6 +126,140 @@ STOPWORDS = {
     "which",
     "with",
 }
+
+
+def expand_knowledge_graph(session: Session) -> dict[str, int]:
+    """Rebuild the derived graph, reading the user decisions only once."""
+    stabilize_feedback_keys(session)
+    with feedback_snapshot(session):
+        return _expand_knowledge_graph(session)
+
+
+def _settle_shared_context_edges(session: Session) -> None:
+    """Make each concept pair cite exactly the notes that mention both today."""
+    from berrybrain_api.graph_write_service import (
+        SHARED_CONTEXT_LINKER,
+        GraphWriteService,
+        recalculate_edge_confidence,
+    )
+
+    edges = session.scalars(
+        select(GraphEdgeRecord).where(
+            GraphEdgeRecord.created_by == SHARED_CONTEXT_LINKER
+        )
+    ).all()
+    if not edges:
+        return
+    note_ids_by_concept = {
+        concept_id: {int(value) for value in _parse_json_list(raw)}
+        for concept_id, raw in session.execute(
+            select(ConceptRecord.id, ConceptRecord.related_note_ids)
+        )
+    }
+    concepts = {
+        node.id: node
+        for node in session.scalars(
+            select(GraphNodeRecord).where(GraphNodeRecord.type == "concept")
+        )
+    }
+    titles = {
+        note_id: title
+        for note_id, title in session.execute(select(NoteRecord.id, NoteRecord.title))
+    }
+    writer = GraphWriteService(session, autocommit=False)
+    for edge in edges:
+        ends = sorted(
+            (
+                concepts[node_id]
+                for node_id in (edge.source_node_id, edge.target_node_id)
+                if node_id in concepts
+            ),
+            key=lambda node: node.label.casefold(),
+        )
+        shared = (
+            set.intersection(
+                *(note_ids_by_concept.get(node.source_id or 0, set()) for node in ends)
+            )
+            & titles.keys()
+            if len(ends) == 2
+            else set()
+        )
+        if not shared:
+            writer.delete_edge(edge.id, reason="Concepts no longer share a note")
+            continue
+        names = sorted((titles[note_id] for note_id in shared), key=str.casefold)
+        left, right = (node.label for node in ends)
+        listed = ", ".join(f'"{name}"' for name in names[:3])
+        where = (
+            f"in the note {listed}"
+            if len(names) == 1
+            else f"in {len(names)} notes, including {listed}"
+            if len(names) > 3
+            else f"in the notes {listed}"
+        )
+        reason = f'The concepts "{left}" and "{right}" appear together {where}.'
+        evidence = _dump_json([*names[:12], left, right])
+        source_note_ids = _dump_json(sorted(shared))
+        if (edge.reason, edge.evidence, edge.source_note_ids) == (
+            reason,
+            evidence,
+            source_note_ids,
+        ):
+            continue
+        edge.reason = reason
+        edge.evidence = evidence
+        edge.source_note_ids = source_note_ids
+        edge.updated_at = datetime.now(UTC)
+        recalculate_edge_confidence(edge, session)
+    session.flush()
+
+
+def _retire_removed_backlinks(session: Session, notes: list[NoteRecord]) -> None:
+    """A backlink is a fact of the source text: it ends when the link is removed."""
+    by_title = {_note_lookup_key(note.title): note.id for note in notes}
+    by_slug = {_note_lookup_key(note.slug): note.id for note in notes}
+    current: set[tuple[int, int]] = set()
+    for note in notes:
+        for link in _parse_json_list(note.links):
+            key = _note_lookup_key(str(link))
+            target_id = by_title.get(key) or by_slug.get(key)
+            if target_id is not None:
+                current.add((note.id, target_id))
+    inactive = ("ignored", "archived", "stale")
+    now = datetime.now(UTC)
+    for connection in session.scalars(
+        select(ConnectionRecord).where(
+            ConnectionRecord.connection_type == "backlink",
+            ConnectionRecord.created_by == "backlink",
+            ConnectionRecord.status.not_in(inactive),
+        )
+    ):
+        if (connection.source_note_id, connection.target_note_id) not in current:
+            connection.status = "stale"
+            connection.updated_at = now
+    note_id_by_node = {
+        node_id: source_id
+        for node_id, source_id in session.execute(
+            select(GraphNodeRecord.id, GraphNodeRecord.source_id).where(
+                GraphNodeRecord.type == "note"
+            )
+        )
+    }
+    for edge in session.scalars(
+        select(GraphEdgeRecord).where(
+            GraphEdgeRecord.created_by == "backlink",
+            GraphEdgeRecord.status.not_in(inactive),
+        )
+    ):
+        ends = (
+            note_id_by_node.get(edge.source_node_id),
+            note_id_by_node.get(edge.target_node_id),
+        )
+        if ends not in current:
+            edge.status = "stale"
+            edge.semantic_status = "quarantined"
+            edge.updated_at = now
+    session.flush()
 
 
 def _ensure_graph_node_context(session: Session) -> int:
@@ -597,6 +745,11 @@ def _generate_deterministic_insights(session: Session) -> int:
     note_by_id = {note.id: note for note in notes}
     concepts = list(session.execute(select(ConceptRecord)).scalars())
     created_or_updated = 0
+    _settle_shared_context_edges(session)
+    _retire_removed_backlinks(session, notes)
+    stabilize_feedback_keys(session)
+    drop_missing_notes(session)
+    content_insights = ContentInsights(session)
 
     for concept in concepts:
         visible_concept_node = session.execute(
@@ -615,7 +768,12 @@ def _generate_deterministic_insights(session: Session) -> int:
         ]
         if len(note_ids) < 2:
             continue
-        related = [note_by_id[note_id] for note_id in note_ids[:4]]
+        # Order by title, not by insertion: a rebuild after edits must read the
+        # same as one made from scratch over the same notes.
+        related = sorted(
+            (note_by_id[note_id] for note_id in note_ids),
+            key=lambda note: (note.title.casefold(), note.path),
+        )[:4]
         title = f'Connection pattern: "{concept.name}" links {len(note_ids)} notes'
         description = (
             f'The concept "{concept.name}" appears across '
@@ -623,8 +781,9 @@ def _generate_deterministic_insights(session: Session) -> int:
             + ". This is a real overlap in the current vault, not a system diagnostic."
         )
         insight = _upsert_content_insight(
-            session,
+            content_insights,
             insight_type="new_connection",
+            subject=concept.normalized_name or concept.name,
             title=title,
             description=description,
             related_note_ids=note_ids,
@@ -683,8 +842,9 @@ def _generate_deterministic_insights(session: Session) -> int:
             if isinstance(note_id, int)
         ]
         insight = _upsert_content_insight(
-            session,
+            content_insights,
             insight_type="knowledge_gap",
+            subject=node.label,
             title=title,
             description=(
                 f'The note "{node.label}" exists in the vault but has no visible '
@@ -706,71 +866,95 @@ def _generate_deterministic_insights(session: Session) -> int:
         if insight:
             created_or_updated += 1
 
+    content_insights.retire_unsupported()
     return created_or_updated
 
 
 def _generate_graph_insights(
     session: Session, insight_ids: set[int] | None = None
 ) -> int:
-    query = select(InsightRecord)
+    query = select(InsightRecord).order_by(InsightRecord.id)
     if insight_ids is not None:
         query = query.where(InsightRecord.id.in_(insight_ids))
-    insights = list(session.execute(query).scalars())
-    for insight in insights:
+    candidates = _insight_target_candidates(session)
+    for insight in list(session.execute(query).scalars()):
         if not _is_graph_worthy_insight(insight):
-            stale = session.execute(
-                select(GraphNodeRecord).where(
-                    GraphNodeRecord.type == "insight",
-                    GraphNodeRecord.source == "insight",
-                    GraphNodeRecord.source_id == insight.id,
-                )
-            ).scalar_one_or_none()
-            if stale:
-                _delete_graph_node_with_edges(session, stale)
+            remove_insight_nodes(session, insight.id)
             continue
-        existing = session.execute(
-            select(GraphNodeRecord).where(
-                GraphNodeRecord.type == "insight",
-                GraphNodeRecord.source == "insight",
-                GraphNodeRecord.source_id == insight.id,
-            )
-        ).scalar_one_or_none()
-        if existing:
-            _connect_insight_to_sources(session, insight, existing)
-            continue
-        related_ids = _parse_json_list(insight.related_notes)
-        graph_status = (
-            "confirmed"
-            if (insight.status or "") in {"accepted", "applied", "reviewed"}
-            else (insight.status or "suggested")
-        )
-        node = _upsert_typed_node(
-            session,
-            "insight",
-            insight.title[:120],
-            insight.title,
-            insight.description or "",
-            "insight",
-            insight.id,
-            related_ids,
-            _parse_json_list(insight.evidence),
-            "ai"
-            if insight.provider and insight.provider != "deterministic"
-            else "system",
-            confidence=(insight.confidence if insight.confidence_sample_size else None),
-            status=graph_status,
-            model=insight.model or "graph-insight.v1",
-        )
-        if node is None:
-            continue
-        _connect_insight_to_sources(session, insight, node)
+        node = _upsert_insight_node(session, insight)
+        if node is not None:
+            _connect_insight_to_sources(session, insight, node, candidates)
 
     return 0
 
 
+def _upsert_insight_node(
+    session: Session, insight: InsightRecord
+) -> GraphNodeRecord | None:
+    """Project the current state of an insight, replacing the previous one."""
+    from berrybrain_api.graph_write_service import GraphWriteService
+
+    label = insight.title[:120].strip()
+    evidence = _parse_json_list(insight.evidence)
+    issues = validate_node_name("insight", label)
+    if issues:
+        quarantine_generated_candidate(
+            session,
+            kind="node",
+            proposed_type="insight",
+            proposed_label=label,
+            issues=issues,
+            payload={
+                "source": "insight",
+                "sourceId": insight.id,
+                "evidence": evidence,
+            },
+        )
+        return None
+    related_ids = sorted(
+        {
+            int(value)
+            for value in _parse_json_list(insight.related_notes)
+            if str(value).isdigit()
+        }
+    )
+    existing = session.execute(
+        select(GraphNodeRecord).where(
+            GraphNodeRecord.type == "insight",
+            GraphNodeRecord.source == "insight",
+            GraphNodeRecord.source_id == insight.id,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        # An upsert merges provenance. Here the insight is the authority, so
+        # notes that no longer support it must not survive in its node.
+        existing.source_note_ids = json.dumps(related_ids, separators=(",", ":"))
+    evidence_texts = sorted({str(item) for item in evidence if str(item)})[:12]
+    endorsed = (insight.status or "") in {"accepted", "applied", "reviewed"}
+    return GraphWriteService(session, autocommit=False).upsert_node(
+        node_type="insight",
+        label=label,
+        title=insight.title,
+        summary=insight.description or "",
+        source="insight",
+        source_id=insight.id,
+        source_note_ids=related_ids,
+        source_evidence=evidence_texts,
+        created_by="ai"
+        if insight.provider and insight.provider != "deterministic"
+        else "system",
+        model=insight.model or "graph-insight.v1",
+        status="confirmed" if endorsed else (insight.status or "suggested"),
+        source_quality="extracted",
+        learning_value="insight",
+        graph_metadata={"evidence": evidence_texts},
+    )
+
+
 def _upsert_content_insight(
-    session: Session,
+    content_insights: ContentInsights,
     insight_type: str,
+    subject: str,
     title: str,
     description: str,
     related_note_ids: list[int],
@@ -782,16 +966,7 @@ def _upsert_content_insight(
 ) -> InsightRecord | None:
     if len([item for item in evidence if str(item or "").strip()]) < 2:
         return None
-    existing = session.execute(
-        select(InsightRecord).where(
-            InsightRecord.title == title,
-            InsightRecord.type == insight_type,
-        )
-    ).scalar_one_or_none()
-    insight = existing or InsightRecord(type=insight_type, title=title)
-    if existing is None:
-        session.add(insight)
-        session.flush()
+    insight = content_insights.claim(insight_type, subject, title)
     insight.description = description
     insight.related_notes = _dump_json(sorted(set(related_note_ids)))
     insight.priority = priority
@@ -814,15 +989,17 @@ def _upsert_content_insight(
     if coverage_signal is not None:
         signals.append(coverage_signal)
     persist_confidence(insight, estimate_confidence(signals))
-    insight.status = (
-        insight.status if insight.status in {"applied", "ignored"} else "suggested"
-    )
-    insight.provider = "content-analysis"
-    insight.model = "deterministic-knowledge-insights.v1"
+    now = datetime.now(UTC)
+    if insight.status not in DECIDED_STATUSES:
+        # Still derived from the current notes, so its lifetime starts again.
+        insight.status = "suggested"
+        insight.expires_at = now + CONTENT_LIFETIME
+    insight.provider = CONTENT_PROVIDER
+    insight.model = CONTENT_MODEL
     insight.prompt_version = "content-insight.v1"
     insight.reasoning = "Generated from shared concepts and graph structure using vault notes as evidence."
     insight.source_context = _dump_json({"source": "knowledge_graph"})
-    insight.updated_at = datetime.now(UTC)
+    insight.updated_at = now
     return insight
 
 
@@ -885,12 +1062,18 @@ def _is_graph_worthy_insight(insight: InsightRecord) -> bool:
 
 
 def _connect_insight_to_sources(
-    session: Session, insight: InsightRecord, insight_node: GraphNodeRecord
+    session: Session,
+    insight: InsightRecord,
+    insight_node: GraphNodeRecord,
+    candidates: list[tuple[GraphNodeRecord, tuple[str, ...]]],
 ) -> int:
-    targets = _resolve_insight_source_nodes(session, insight, insight_node.id)
+    targets = _resolve_insight_source_nodes(
+        session, insight, insight_node.id, candidates
+    )[:MAX_INSIGHT_TARGETS]
+    _drop_outdated_insight_edges(session, insight, insight_node, targets)
     evidence = _insight_evidence_strings(insight)[:8]
     created = 0
-    for target in targets[:8]:
+    for target in targets:
         source_note_ids = sorted(
             {
                 int(item)
@@ -921,15 +1104,85 @@ def _connect_insight_to_sources(
             model=insight.model or "insight-generate.v2",
             prompt_version=insight.prompt_version or "insight-generate.v2",
             confidence=(insight.confidence if insight.confidence_sample_size else None),
+            replace_evidence=True,
         )
         if edge is not None:
             created += 1
     return created
 
 
+def _drop_outdated_insight_edges(
+    session: Session,
+    insight: InsightRecord,
+    insight_node: GraphNodeRecord,
+    targets: list[GraphNodeRecord],
+) -> None:
+    """Remove generated citations that the current evidence does not support."""
+    from berrybrain_api.graph_write_service import GraphWriteService
+
+    target_ids = {target.id for target in targets}
+    citation_type = canonical_edge_type("insight_suggested")
+    related_ids = {
+        int(value)
+        for value in _parse_json_list(insight.related_notes)
+        if str(value).isdigit()
+    }
+    writer = GraphWriteService(session, autocommit=False)
+    for edge in list(
+        session.execute(
+            select(GraphEdgeRecord).where(
+                (GraphEdgeRecord.source_node_id == insight_node.id)
+                | (GraphEdgeRecord.target_node_id == insight_node.id),
+                GraphEdgeRecord.created_by == "system",
+            )
+        ).scalars()
+    ):
+        outgoing = edge.source_node_id == insight_node.id
+        other = session.get(
+            GraphNodeRecord, edge.target_node_id if outgoing else edge.source_node_id
+        )
+        if outgoing and edge.type == citation_type:
+            outdated = edge.target_node_id not in target_ids
+        else:
+            outdated = bool(
+                related_ids
+                and other is not None
+                and other.type == "note"
+                and other.source_id not in related_ids
+            )
+        if outdated:
+            writer.delete_edge(edge.id, reason="Insight no longer cites this source")
+
+
+def _searchable_text(value: str) -> str:
+    """Words separated and surrounded by single spaces, for whole-word lookup."""
+    words = " ".join(re.findall(r"[^\W_]+", value.casefold()))
+    return f" {words} "
+
+
+def _insight_target_candidates(
+    session: Session,
+) -> list[tuple[GraphNodeRecord, tuple[str, ...]]]:
+    candidates = []
+    for node in session.execute(
+        select(GraphNodeRecord).where(
+            GraphNodeRecord.type != "insight", accepted_node_clause()
+        )
+    ).scalars():
+        names = {_searchable_text(node.label), _searchable_text(node.title or "")}
+        candidates.append(
+            (node, tuple(sorted(name for name in names if len(name) > 4)))
+        )
+    return candidates
+
+
 def _resolve_insight_source_nodes(
-    session: Session, insight: InsightRecord, insight_node_id: int
+    session: Session,
+    insight: InsightRecord,
+    insight_node_id: int,
+    candidates: list[tuple[GraphNodeRecord, tuple[str, ...]]],
 ) -> list[GraphNodeRecord]:
+    """Nodes an insight cites, most relevant first and in a stable order."""
     evidence_text = "\n".join(_insight_evidence_strings(insight))
     targets: dict[int, GraphNodeRecord] = {}
 
@@ -953,7 +1206,9 @@ def _resolve_insight_source_nodes(
     if edge_ids:
         edges = list(
             session.execute(
-                select(GraphEdgeRecord).where(GraphEdgeRecord.id.in_(edge_ids))
+                select(GraphEdgeRecord)
+                .where(GraphEdgeRecord.id.in_(edge_ids))
+                .order_by(GraphEdgeRecord.id)
             ).scalars()
         )
         for edge in edges:
@@ -967,27 +1222,28 @@ def _resolve_insight_source_nodes(
                 ):
                     targets[node.id] = node
 
-    normalized_evidence = normalize_concept_name(evidence_text)
-    if normalized_evidence:
-        nodes = list(
-            session.execute(
-                select(GraphNodeRecord).where(
-                    accepted_node_clause(),
-                )
-            ).scalars()
-        )
-        for node in nodes:
-            if node.id == insight_node_id:
-                continue
-            label = normalize_concept_name(node.label)
-            title = normalize_concept_name(node.title or "")
-            if (label and label in normalized_evidence) or (
-                title and title in normalized_evidence
-            ):
-                targets[node.id] = node
-            if len(targets) >= 8:
-                break
-
+    related_ids = {
+        int(value)
+        for value in _parse_json_list(insight.related_notes)
+        if str(value).isdigit()
+    }
+    title_text = _searchable_text(insight.title or "")
+    searchable_evidence = _searchable_text(evidence_text)
+    named: list[tuple[int, str, int, GraphNodeRecord]] = []
+    for node, names in candidates:
+        if node.id == insight_node_id or node.id in targets:
+            continue
+        is_source_note = node.type == "note" and node.source_id in related_ids
+        if node.type == "note" and related_ids and not is_source_note:
+            # A note that merely shares words with the evidence is not a source.
+            continue
+        if not any(name in searchable_evidence for name in names):
+            continue
+        in_title = any(name in title_text for name in names)
+        rank = 0 if in_title and node.type != "note" else 1 if is_source_note else 2
+        named.append((rank, node.label.casefold(), node.id, node))
+    for _, _, _, node in sorted(named, key=lambda item: item[:3]):
+        targets[node.id] = node
     return list(targets.values())
 
 
@@ -1563,7 +1819,7 @@ def _tokenize(text: str) -> set[str]:
 
 
 def _note_lookup_key(value: str) -> str:
-    return normalize_concept_name(Path(value).stem.replace("-", " "))
+    return note_lookup_key(value)
 
 
 def _upsert_typed_node(

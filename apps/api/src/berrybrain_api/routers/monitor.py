@@ -382,13 +382,14 @@ def similar_notes(note_id: int, limit: int = 10) -> dict:
         emb = session.execute(
             select(EmbeddingRecord)
             .where(EmbeddingRecord.note_id == note_id)
-            .order_by(EmbeddingRecord.created_at.desc())
+            .order_by(EmbeddingRecord.created_at.desc(), EmbeddingRecord.chunk_index)
+            .limit(1)
         ).scalar_one_or_none()
         if not emb:
             return {"similar": []}
         vector = decode_embedding_vector(emb)
         results = find_similar_notes(
-            session, vector, exclude_note_id=note_id, limit=limit
+            session, vector, exclude_note_id=note_id, limit=limit, model=emb.model
         )
         return {"similar": results}
 

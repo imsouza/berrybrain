@@ -499,6 +499,10 @@ def ensure_sqlite_columns(bind=None) -> None:
             "confidence_factors": "TEXT NOT NULL DEFAULT '[]'",
             "confidence_updated_at": "DATETIME",
         },
+        "artifact_evaluations": {
+            "input_fingerprint": "VARCHAR(64) NOT NULL DEFAULT ''",
+            "input_checked_at": "DATETIME",
+        },
         "note_attachments": {
             "declared_mime_type": "VARCHAR(160) NOT NULL DEFAULT ''",
             "checksum": "VARCHAR(64) NOT NULL DEFAULT ''",

@@ -43,6 +43,11 @@ except Exception:  # pragma: no cover - fallback only for unprepared local envs
 
 SESSION_TTL_DAYS = 30
 SENSITIVE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+LOGIN_FAILURES_PER_ADDRESS = 5
+# Distributed guessing: total failures for one account, from every address.
+ACCOUNT_LIMIT_FACTOR = 5
+DEVICE_COOKIE_NAME = "bb_device"
+DEVICE_COOKIE_DAYS = 365
 
 
 def normalize_email(email: str) -> str:
@@ -232,10 +237,21 @@ def revoke_service_token(session: Session, token_id: int) -> ServiceTokenRecord:
 
 
 def client_ip(request: Request) -> str:
+    """Address of the client, as seen by the outermost trusted proxy.
+
+    Each proxy appends the address that connected to it, so only the last
+    entries are reliable: the client can send any value at the start.
+    """
     settings = get_settings()
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if settings.trust_x_forwarded_for and forwarded:
-        return forwarded.split(",", 1)[0].strip()[:80]
+    if settings.trust_x_forwarded_for:
+        hops = [
+            hop.strip()
+            for header in request.headers.getlist("x-forwarded-for")
+            for hop in header.split(",")
+            if hop.strip()
+        ]
+        if hops:
+            return hops[-min(settings.trusted_proxy_hops, len(hops))][:80]
     return (request.client.host if request.client else "")[:80]
 
 
@@ -274,11 +290,12 @@ def record_attempt(
     email: str,
     success: bool,
     reason: str = "",
+    source: str = "",
 ) -> None:
     session.add(
         LoginAttemptRecord(
             email=normalize_email(email),
-            ip_address=client_ip(request),
+            ip_address=source or client_ip(request),
             action=action,
             success=success,
             reason=reason[:120],
@@ -313,6 +330,89 @@ def assert_rate_limit(
         )
     ).scalar_one()
     if failures >= settings.auth_rate_limit_max_attempts:
+        raise HTTPException(
+            status_code=429, detail="Too many attempts. Try again later."
+        )
+
+
+def _device_signature(settings: Settings, email: str, device: str) -> str:
+    return token_hash(
+        f"device:{normalize_email(email)}:{device}", settings.session_secret
+    )
+
+
+def known_device(request: Request, settings: Settings, email: str) -> str:
+    """Identifier of a browser that has already logged in to this account."""
+    device, _, signature = request.cookies.get(DEVICE_COOKIE_NAME, "").partition(".")
+    expected = _device_signature(settings, email, device)
+    if device and hmac.compare_digest(signature.encode(), expected.encode()):
+        return device[:64]
+    return ""
+
+
+def new_device_token(settings: Settings, email: str) -> str:
+    """Cookie value that only separates login failures; it grants no access."""
+    device = secrets.token_urlsafe(16)
+    return f"{device}.{_device_signature(settings, email, device)}"
+
+
+def login_source(request: Request, settings: Settings, email: str) -> str:
+    """Who is trying to log in: a known browser, or else an address.
+
+    Behind a proxy that does not report the client, every visitor has the same
+    address. A known browser must not share the failures of the others.
+    """
+    device = known_device(request, settings, email)
+    return f"device:{device}" if device else client_ip(request)
+
+
+def assert_login_allowed(
+    session: Session, settings: Settings, email: str, source: str
+) -> None:
+    """Stop password guessing without letting a stranger lock the owner out.
+
+    A source (see ``login_source``) is limited by its own failures. Failures for
+    the account from any source have a higher limit, which does not apply to a
+    known browser or to an address from which the account has already logged in.
+    """
+    now = datetime.now(UTC)
+    email_key = normalize_email(email)
+    failed_login = (
+        LoginAttemptRecord.action == "login",
+        LoginAttemptRecord.success.is_(False),
+    )
+
+    def failures(since: datetime, *conditions: Any) -> int:
+        return session.scalar(
+            select(func.count(LoginAttemptRecord.id)).where(
+                *failed_login, LoginAttemptRecord.created_at >= since, *conditions
+            )
+        )
+
+    window = now - timedelta(seconds=settings.auth_rate_limit_window_seconds)
+    from_here = LoginAttemptRecord.ip_address == source
+    for_account = LoginAttemptRecord.email == email_key
+    last_success = session.scalar(
+        select(func.max(LoginAttemptRecord.created_at)).where(
+            LoginAttemptRecord.action == "login",
+            LoginAttemptRecord.success.is_(True),
+            from_here,
+            for_account,
+        )
+    )
+    lock_start = now - timedelta(minutes=settings.auth_lockout_minutes)
+    if last_success is not None:
+        lock_start = max(lock_start, last_success.replace(tzinfo=UTC))
+    if (
+        failures(lock_start, from_here, for_account) >= LOGIN_FAILURES_PER_ADDRESS
+        or failures(window, from_here) >= settings.auth_rate_limit_max_attempts
+        or (
+            last_success is None
+            and not source.startswith("device:")
+            and failures(window, for_account)
+            >= settings.auth_rate_limit_max_attempts * ACCOUNT_LIMIT_FACTOR
+        )
+    ):
         raise HTTPException(
             status_code=429, detail="Too many attempts. Try again later."
         )

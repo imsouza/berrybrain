@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from berrybrain_api.filesystem import atomic_write_text, serialized_vault
+from berrybrain_api.note_links import read_note_text, replace_title_heading
 
 SAFE_FOLDERS = {
     "inbox",
@@ -174,6 +175,16 @@ def resolve_note_path(vault_path: Path, note_path: str) -> Path:
     return candidate
 
 
+def read_utf8_note(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="This note is not encoded in UTF-8. Convert the file and retry.",
+        ) from exc
+
+
 @serialized_vault
 def list_markdown_notes(vault_path: Path) -> list[dict[str, Any]]:
     from datetime import UTC, datetime
@@ -220,7 +231,7 @@ def read_note(vault_path: Path, note_path: str) -> dict[str, object]:
     if not path.exists():
         raise HTTPException(status_code=404, detail="Note not found")
 
-    content = path.read_text(encoding="utf-8")
+    content = read_utf8_note(path)
     metadata = parse_markdown_note(content)
     return {
         "title": path.stem,
@@ -313,10 +324,16 @@ def delete_note(vault_path: Path, note_path: str) -> dict[str, str]:
 
 
 @serialized_vault
-def rename_note(vault_path: Path, note_path: str, new_title: str) -> dict[str, object]:
+def rename_note(
+    vault_path: Path, note_path: str, new_title: str, *, update_heading: bool = True
+) -> dict[str, object]:
+    """Rename the file and the level-one heading that defines the note title."""
     old_path = resolve_note_path(vault_path, note_path)
     if not old_path.exists():
         raise HTTPException(status_code=404, detail="Note not found")
+    read_utf8_note(old_path)
+    current = read_note_text(old_path)
+    renamed = replace_title_heading(current, new_title) if update_heading else current
 
     slug = slugify_title(new_title)
     folder = old_path.parent.relative_to(vault_path.resolve()).as_posix()
@@ -324,5 +341,7 @@ def rename_note(vault_path: Path, note_path: str, new_title: str) -> dict[str, o
     if new_path.exists() and new_path != old_path:
         new_path = unique_note_path(vault_path, folder, slug)
 
+    if renamed != current:
+        atomic_write_text(old_path, renamed)
     old_path.rename(new_path)
     return read_note(vault_path, new_path.relative_to(vault_path.resolve()).as_posix())

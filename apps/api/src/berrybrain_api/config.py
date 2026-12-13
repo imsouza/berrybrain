@@ -35,8 +35,10 @@ class Settings(BaseSettings):
     vault_watcher_interval_seconds: int = 10
     api_token: str = ""
     allowed_hosts: str = "localhost,127.0.0.1,testserver"
-    max_request_body_bytes: int = 25 * 1024 * 1024
+    # Attachments travel as base64, a third larger: this fits the default 25 MB.
+    max_request_body_bytes: int = 36 * 1024 * 1024
     trust_x_forwarded_for: bool = False
+    trusted_proxy_hops: int = Field(default=1, ge=1, le=10)
     cors_origins: str = "http://localhost:3000"
     backup_path: Path = Path("/app/data/backups")
     searxng_url: str = "http://localhost:8888"

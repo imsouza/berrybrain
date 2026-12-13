@@ -56,12 +56,14 @@ There is no central BerryBrain account, SaaS tenant, billing gate, demo mode, or
 
 ## What BerryBrain Is
 
-BerryBrain is not just a Markdown editor with AI bolted on. The product goal is to behave like a **real second brain**:
+**BerryBrain** is the flagship, self-hosted cognitive workspace built on top of the **BerryBrain Architecture**—a portable knowledge-governance and retrieval architecture that can also be implanted into **any RAG system** (LangChain, LlamaIndex, `pgvector`, Qdrant, Chroma, or custom microservices) to eliminate stale "zombie knowledge" after document edits/deletions and filter unvalidated extraction noise.
+
+As a product, BerryBrain is not just a Markdown editor with AI bolted on. Its goal is to behave like a **real second brain**:
 
 - capture notes without friction;
 - assimilate concepts from real note content;
 - detect relationships between notes, concepts, topics, entities, gaps, and insights;
-- maintain a dynamic knowledge graph;
+- maintain a dynamic knowledge graph that heals automatically when notes are edited or deleted;
 - answer questions using evidence from the user's vault;
 - expose what the system did, why it did it, and what evidence supports each conclusion.
 
@@ -1247,7 +1249,8 @@ Never expose the plain HTTP ports directly. Terminate TLS with a proxy (Caddy, n
 
 ```ini
 BERRYBRAIN_SESSION_SECURE_COOKIE=true
-BERRYBRAIN_TRUST_X_FORWARDED_FOR=true   # only if your proxy sets X-Forwarded-For
+BERRYBRAIN_TRUST_X_FORWARDED_FOR=true   # only if your proxy appends to X-Forwarded-For
+BERRYBRAIN_TRUSTED_PROXY_HOPS=1         # proxies in front of the API; a CDN adds one
 BERRYBRAIN_PUBLIC_APP_URL=https://your.domain
 BERRYBRAIN_CORS_ORIGINS=https://your.domain
 ```
@@ -1436,7 +1439,7 @@ BerryBrain ships with a hardened, fail-closed security model. The API enforces a
 - Argon2id password hashing (PBKDF2 fallback) with the session secret as pepper.
 - Session and CSRF cookies signed with HMAC; `SameSite=Lax`.
 - First-run local owner setup with configurable username alias, session login/logout, and owner provisioning.
-- Progressive rate limiting and account lockout on repeated failures.
+- Login limits per address, and per account for guessing from many addresses; wrong passwords never end the owner's open sessions.
 - Authenticated owner gate on maintenance, settings danger, backups, system reset, and legacy maintenance endpoints.
 - Fail-closed auth middleware: missing/invalid credentials are denied, not allowed.
 - Path-traversal protection on backup IDs.

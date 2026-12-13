@@ -1,11 +1,17 @@
 # BerryBrain Architecture
 
+## Product vs. Architecture: A Portable RAG & Knowledge Governance Blueprint
+
+**BerryBrain** is both:
+1. **The BerryBrain Architecture** — a portable, model-agnostic knowledge-governance and retrieval architecture that can be implanted into **any RAG system, AI agent memory, or enterprise search pipeline** to eliminate stale ("zombie") derivations, filter unvalidated extraction noise, and keep derived knowledge consistent with evolving human sources.
+2. **BerryBrain (The Product)** — the flagship, self-hosted personal knowledge workspace built directly on top of the BerryBrain Architecture.
+
 ## Integration boundary
 
 The versioned HTTP API is the reusable boundary of this architecture. The Next.js
-application is one client; external editors, study tools, and automations can use
+application is one client; external editors, study tools, RAG pipelines, and automations can use
 the same note, retrieval, graph, and job workflows without importing the frontend
-or writing SQLite directly. See [Incorporating the BerryBrain Architecture into Your Project](integrating-berrybrain-architecture.md),
+or writing SQLite directly. Or, if you already run your own vector/graph database (such as PostgreSQL + pgvector, Qdrant, Chroma, or LangChain/LlamaIndex), you can implant the architecture's five core invariants directly into your stack. See [Incorporating the BerryBrain Architecture into Any RAG System or Project](integrating-berrybrain-architecture.md),
 the [API integration contract](api.md), live `/api/v1/openapi.json`, and the
 zero-dependency reference clients in [`examples/`](../examples/README.md)
 ([Python](../examples/berrybrain_client.py) and [Node.js / ESM](../examples/berrybrain_client.mjs)).

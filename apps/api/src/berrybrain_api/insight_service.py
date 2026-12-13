@@ -193,7 +193,7 @@ def create_insight(
     session.flush()
     persist_confidence(insight, estimate)
 
-    from berrybrain_api.job_contracts import judge_artifact_payload
+    from berrybrain_api.job_contracts import artifact_version, judge_artifact_payload
     from berrybrain_api.jobs import enqueue_job
 
     if autocommit:
@@ -204,7 +204,7 @@ def create_insight(
                 session,
                 "insight",
                 insight.id,
-                str(insight.updated_at.timestamp()),
+                artifact_version(insight.updated_at),
             ),
             priority=20,
         )

@@ -67,15 +67,19 @@ def index_knowledge_base(session: Session) -> dict[str, Any]:
         ).scalars()
     )
     processable_notes = [note for note in notes if (note.content or "").strip()]
-    attachment_chunks = _attachment_chunks(session, chunk_size, cognitive)
+    store = cognitive["kb_vector_store"]
+    # The local store reads the vectors that the note jobs already saved. Only an
+    # external store receives new ones, so do not pay for them otherwise.
+    embed = store in {"qdrant", "chroma"} and bool(cognitive.get(f"{store}_url"))
+    attachment_chunks = _attachment_chunks(session, chunk_size, cognitive, embed=embed)
     embeddings = {
         emb.note_id: emb for emb in session.execute(select(EmbeddingRecord)).scalars()
     }
     chunk_records = (
-        _knowledge_chunks(processable_notes, chunk_size, cognitive) + attachment_chunks
+        _knowledge_chunks(processable_notes, chunk_size, cognitive, embed=embed)
+        + attachment_chunks
     )
     chunk_count = len(chunk_records)
-    store = cognitive["kb_vector_store"]
     collection_key = f"internal.vector_collection.{store}"
     previous_collection = session.scalar(
         select(SettingRecord).where(SettingRecord.key == collection_key)
@@ -220,7 +224,11 @@ def _generate_chunk_embedding(
 
 
 def _knowledge_chunks(
-    notes: list[NoteRecord], chunk_size: int, cognitive: dict[str, str]
+    notes: list[NoteRecord],
+    chunk_size: int,
+    cognitive: dict[str, str],
+    *,
+    embed: bool = True,
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for note in notes:
@@ -230,8 +238,12 @@ def _knowledge_chunks(
         for index, chunk in enumerate(
             chunk_markdown(note.content, chunk_size, overlap)
         ):
-            vector, embedding_type = _generate_chunk_embedding(
-                cognitive, " ".join([note.title or "", chunk])
+            vector, embedding_type = (
+                _generate_chunk_embedding(
+                    cognitive, " ".join([note.title or "", chunk])
+                )
+                if embed
+                else ([], "")
             )
             records.append(
                 {
@@ -260,7 +272,11 @@ def _knowledge_chunks(
 
 
 def _attachment_chunks(
-    session: Session, chunk_size: int, cognitive: dict[str, str]
+    session: Session,
+    chunk_size: int,
+    cognitive: dict[str, str],
+    *,
+    embed: bool = True,
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for attachment, extraction, note in _extracted_attachments(session):
@@ -273,9 +289,13 @@ def _attachment_chunks(
                 ),
             )
         ):
-            vector, embedding_type = _generate_chunk_embedding(
-                cognitive,
-                " ".join([attachment.filename or "", note.title or "", chunk]),
+            vector, embedding_type = (
+                _generate_chunk_embedding(
+                    cognitive,
+                    " ".join([attachment.filename or "", note.title or "", chunk]),
+                )
+                if embed
+                else ([], "")
             )
             records.append(
                 {

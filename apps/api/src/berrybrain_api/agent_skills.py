@@ -120,6 +120,11 @@ def _parse_frontmatter(raw_text: str) -> tuple[dict[str, Any], str]:
     return meta, body
 
 
+MIN_KEYWORDS_ALONE = 4
+BACKGROUND_TASK_SCORE = 50
+# About 4,000 tokens, so the skills never take the place of the evidence.
+MAX_SKILLS_PROMPT_CHARS = 16_000
+
 CORE_SKILL_IDS = frozenset(
     {
         "scientific-article",
@@ -225,6 +230,19 @@ def list_agent_skills() -> list[dict[str, Any]]:
     return [skill.to_summary() for skill in load_agent_skills()]
 
 
+def _contains_phrase(text: str, phrase: str) -> bool:
+    """Whole words only: "ana" must not be found inside "analise"."""
+    start = text.find(phrase)
+    while start != -1:
+        end = start + len(phrase)
+        if not (start and text[start - 1].isalnum() and phrase[0].isalnum()) and not (
+            end < len(text) and text[end].isalnum() and phrase[-1].isalnum()
+        ):
+            return True
+        start = text.find(phrase, start + 1)
+    return False
+
+
 def select_skills_for_context(
     query: str,
     *,
@@ -246,26 +264,35 @@ def select_skills_for_context(
             task_type in {"enrich_node", "research_graph", "validate_web"}
             and skill.id == "knowledge-enrichment-24h"
         ):
-            score += 50
+            score += BACKGROUND_TASK_SCORE
 
-        trigger_hits = 0
-        for norm_trigger in skill.normalized_triggers:
-            if norm_trigger in normalized_query:
-                trigger_hits += 1
-                score += 14 + min(len(norm_trigger.split()), 4) * 3
+        triggers = [
+            trigger
+            for trigger in skill.normalized_triggers
+            if _contains_phrase(normalized_query, trigger)
+        ]
+        score += sum(14 + min(len(trigger.split()), 4) * 3 for trigger in triggers)
 
-        matched_keywords = len(skill.normalized_token_keywords & query_tokens)
+        token_hits = skill.normalized_token_keywords & query_tokens
+        matched_keywords = len(token_hits)
         for norm_kw in skill.normalized_phrase_keywords:
-            if norm_kw in normalized_query:
+            if _contains_phrase(normalized_query, norm_kw):
                 matched_keywords += 2
+        score += matched_keywords * 3
 
-        if matched_keywords > 0:
-            score += matched_keywords * 3
-
-        if trigger_hits > 0 and skill.priority_tier == 1:
-            score += 6
-
-        if score >= 6:
+        if skill.priority_tier == 1:
+            # Loose words describe the subject of a question far more often than
+            # a wanted format, so alone they need to be many.
+            relevant = bool(triggers) or matched_keywords >= MIN_KEYWORDS_ALONE
+            if triggers:
+                score += 6
+        else:
+            # Reference material, whose triggers are often one common word: ask
+            # for a second, different word of the same skill.
+            relevant = any(" " in trigger for trigger in triggers) or (
+                bool(triggers) and bool(token_hits.difference(triggers))
+            )
+        if relevant or score >= BACKGROUND_TASK_SCORE:
             scored.append((-score, skill.priority_tier, skill.id, skill))
 
     scored.sort(key=lambda item: (item[0], item[1], item[2]))
@@ -280,7 +307,11 @@ def format_active_skills_prompt(skills: list[AgentSkill]) -> str:
         "Follow the structural, methodological, and formatting rules of the active skill(s) below,",
         "while strictly grounding every factual claim in the provided Vault Notes, Graph Evidence, and 24h Web-Validated Sources using [title](bbref:<evidenceId>) citations.",
     ]
-    for skill in skills:
+    used = 0
+    for index, skill in enumerate(skills):
+        used += len(skill.instructions)
+        if index and used > MAX_SKILLS_PROMPT_CHARS:
+            break
         blocks.append(
             f"\n--- BEGIN SKILL: {skill.name} ({skill.file_name}) ---\n"
             f"{skill.instructions}\n"

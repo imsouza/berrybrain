@@ -1,0 +1,155 @@
+THIRD-PARTY NOTICES FOR THE BERRYBRAIN SKILL LIBRARY
+
+The files directly in this folder are part of BerryBrain. The folders below
+hold text adapted from other projects. Each file was changed: it was reduced to
+one Markdown file, shortened where needed, and given BerryBrain front matter.
+The licence of BerryBrain does not replace the licences below.
+
+
+1. anthropic/ - adapted from https://github.com/anthropics/skills
+
+Licensed under the Apache License, Version 2.0: licenses/Apache-2.0.txt.
+doc-coauthoring has no licence file of its own in that repository.
+
+
+2. fabric/ - adapted from https://github.com/danielmiessler/fabric
+
+MIT License
+
+Copyright (c) 2012-2024 Scott Chacon and others
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+3. scientific/ and scientific-references/ - adapted from
+   https://github.com/K-Dense-AI/scientific-agent-skills
+   (formerly K-Dense-AI/claude-scientific-skills)
+
+MIT License
+
+Copyright (c) 2025 K-Dense Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+That repository also declares a licence for each skill, in its SKILL.md. Those
+that are not simply MIT are listed here as declared on 2026-12-12 (commit
+06ce43d05936). In many cases the text names the licence of the software that the
+skill describes. A file in scientific-references/ follows the skill that its
+name starts with. Check the original terms before commercial use.
+
+Skills whose own text needs credit to its author:
+
+  what-if-oracle
+    Copyright (c) 2026 Ashraf Hussein Kahoush / AHK Strategies
+    https://github.com/ashrafkahoush-ux/claude-consciousness-skills
+    CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
+    Adapted by K-Dense Inc. and changed again for BerryBrain as described at
+    the top. The adapted files stay under this licence; commercial use needs a
+    licence from the author. Files: scientific/what-if-oracle.md and
+    scientific-references/what-if-oracle-scenario-templates.md.
+
+  bids
+    By Yaroslav Halchenko, changed as described at the top.
+    CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+  depmap
+    By Kuan-lin Huang, changed as described at the top.
+    CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+  pacsomatic
+    Copyright (c) 2026 Beifang Niu. MIT License, with the text given above.
+
+Declared licences:
+
+  aeon                       BSD-3-Clause license
+  anndata                    BSD-3-Clause license
+  arboreto                   BSD-3-Clause license
+  astropy                    BSD-3-Clause license
+  bids                       https://creativecommons.org/licenses/by/4.0/
+  biopython                  Biopython License Agreement
+  bioservices                GPLv3 license
+  cirq                       Apache-2.0 license
+  cobrapy                    GPL-2.0 license
+  dask                       BSD-3-Clause license
+  datamol                    Apache-2.0 license
+  deepspot-m                 PolyForm-Noncommercial-1.0.0
+  deeptools                  BSD license
+  depmap                     CC-BY-4.0
+  etetoolkit                 GPL-3.0-or-later
+  flowio                     BSD-3-Clause license
+  gget                       BSD-2-Clause license
+  glycoengineering           Unknown
+  histolab                   Apache-2.0 license
+  hugging-science            not declared
+  infographics               not declared
+  lamindb                    Apache-2.0 license
+  latex-posters              not declared
+  liteparse                  Apache-2.0
+  markdown-mermaid-writing   Apache-2.0
+  matchms                    Apache-2.0
+  matplotlib                 https://github.com/matplotlib/matplotlib/tree/main/LICENSE
+  medchem                    Apache-2.0 license
+  modal                      Apache-2.0
+  molfeat                    Apache-2.0 license
+  networkx                   3-clause BSD license
+  nextflow                   Apache-2.0
+  openpiv                    BSD-3-Clause
+  pennylane                  Apache-2.0 license
+  phylogenetics              Unknown
+  polars                     https://github.com/pola-rs/polars/blob/main/LICENSE
+  polars-bio                 Apache-2.0
+  primekg                    Unknown
+  pyhealth                   not declared
+  pymc                       Apache License, Version 2.0
+  pymoo                      Apache-2.0 license
+  pyopenms                   3 clause BSD license
+  pytorch-lightning          Apache-2.0 license
+  qiskit                     Apache-2.0
+  rdkit                      BSD-3-Clause license
+  rowan                      Proprietary (API key required)
+  scanpy                     BSD-3-Clause
+  scikit-bio                 BSD-3-Clause license
+  scikit-learn               BSD-3-Clause license
+  scvelo                     BSD-3-Clause
+  scvi-tools                 BSD-3-Clause license
+  seaborn                    BSD-3-Clause license
+  statsmodels                BSD-3-Clause license
+  sympy                      https://github.com/sympy/sympy/blob/master/LICENSE
+  timesfm-forecasting        Apache-2.0 license
+  torchdrug                  Apache-2.0 license
+  transformers               Apache-2.0 license
+  umap-learn                 BSD-3-Clause license
+  what-if-oracle             CC BY-NC-SA 4.0

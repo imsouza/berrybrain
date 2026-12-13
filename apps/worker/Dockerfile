@@ -9,10 +9,10 @@ WORKDIR /build
 RUN apt-get update \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
-COPY apps/worker/pyproject.toml /tmp/berrybrain-worker/pyproject.toml
+COPY apps/worker/pyproject.toml apps/worker/constraints.txt /tmp/berrybrain-worker/
 RUN mkdir -p /tmp/berrybrain-worker/src/berrybrain_worker \
     && touch /tmp/berrybrain-worker/src/berrybrain_worker/__init__.py \
-    && pip install --no-cache-dir /tmp/berrybrain-worker
+    && pip install --no-cache-dir -c /tmp/berrybrain-worker/constraints.txt /tmp/berrybrain-worker
 COPY apps/worker ./apps/worker
 RUN pip install --no-cache-dir --no-deps --force-reinstall ./apps/worker
 

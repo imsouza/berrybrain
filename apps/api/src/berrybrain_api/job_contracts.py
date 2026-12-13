@@ -93,6 +93,19 @@ class JobPayloadError(ValueError):
         self.retryable = False
 
 
+def artifact_version(updated_at: datetime | None) -> str:
+    """Version of a graph artifact in a queued job, the same in any timezone.
+
+    SQLite returns naive UTC values, which ``timestamp()`` would read as local
+    time: on a host outside UTC every queued evaluation looked outdated.
+    """
+    if updated_at is None:
+        return ""
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=UTC)
+    return str(updated_at.timestamp())
+
+
 def judge_artifact_payload(
     session: Session,
     artifact_type: str,

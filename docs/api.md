@@ -530,7 +530,7 @@ status = api.note_status(note['path'])
 - **403:** owner-only operation, invalid CSRF, or disallowed origin.
 - **404:** missing resource/path. Do not fabricate a replacement identity.
 - **409:** version/claim conflict, invalid state, or protected last credential.
-- **413:** body exceeds `BERRYBRAIN_MAX_REQUEST_BODY_BYTES` (default 25 MiB).
+- **413:** body exceeds `BERRYBRAIN_MAX_REQUEST_BODY_BYTES` (default 36 MiB, which fits a 25 MB attachment in base64).
   The actual streamed bytes are checked too. Base64 attachment JSON expands
   binary size; per-category settings do not override this whole-request limit.
 - **422:** invalid fields/bounds; validation responses omit submitted raw input.

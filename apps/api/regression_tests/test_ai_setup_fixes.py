@@ -28,6 +28,7 @@ from pydantic import ValidationError  # noqa: E402
 from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
+from berrybrain_api import __version__  # noqa: E402
 from berrybrain_api.ai_configuration import (  # noqa: E402
     AIConfiguration,
     HippoRagSlot,
@@ -151,7 +152,7 @@ class AISetupRegressions(unittest.TestCase):
     def slots(self):
         return [
             {
-                "slot": f"judge-{i+1}",
+                "slot": f"judge-{i + 1}",
                 "provider": "opencode-zen",
                 "model": model,
                 "role": "general",
@@ -318,7 +319,8 @@ class AISetupRegressions(unittest.TestCase):
             request.call_args.args[0].full_url, "https://opencode.ai/zen/v1/models"
         )
         self.assertEqual(
-            request.call_args.args[0].get_header("User-agent"), "BerryBrain/1.4.8"
+            request.call_args.args[0].get_header("User-agent"),
+            f"BerryBrain/{__version__}",
         )
 
     def test_zen_setup_probe_identifies_client(self):
@@ -336,7 +338,8 @@ class AISetupRegressions(unittest.TestCase):
                 capability="chat",
             )
         self.assertEqual(
-            request.call_args.args[0].get_header("User-agent"), "BerryBrain/1.4.8"
+            request.call_args.args[0].get_header("User-agent"),
+            f"BerryBrain/{__version__}",
         )
 
     def test_cloud_judge_gateway_identifies_client(self):
@@ -363,7 +366,8 @@ class AISetupRegressions(unittest.TestCase):
             )
         self.assertTrue(result["probe"])
         self.assertEqual(
-            request.call_args.args[0].get_header("User-agent"), "BerryBrain/1.4.8"
+            request.call_args.args[0].get_header("User-agent"),
+            f"BerryBrain/{__version__}",
         )
 
     def test_catalog_error_reports_status_without_exposing_response_or_key(self):

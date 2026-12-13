@@ -1378,7 +1378,8 @@ async def process_generate_note_title(
     try:
         await client.put(
             f"{settings.api_url}/api/v1/notes/{'/'.join(note_path.split('/'))}/rename",
-            json={"title": default_title},
+            # An automatic title names the file; it never edits the author's text.
+            json={"title": default_title, "update_heading": False},
         )
         print(f"renamed {note_path} -> {slug}")
     except Exception as e:
@@ -2033,10 +2034,10 @@ async def process_create_note_from_insight(
             "Permanent note creation cannot continue because the source insight is missing. Create or select an insight again.",
         )
         return
-    r = await client.get(f"{settings.api_url}/api/v1/insights?limit=50")
-    r.raise_for_status()
-    items = r.json().get("insights", [])
-    insight = next((i for i in items if i.get("id") == insight_id), None)
+    r = await client.get(f"{settings.api_url}/api/v1/insights/id/{insight_id}")
+    if r.status_code != 404:
+        r.raise_for_status()
+    insight = r.json().get("insight") if r.status_code == 200 else None
     if not insight:
         await fail_job(
             client,
@@ -2063,7 +2064,7 @@ async def process_create_note_from_insight(
     )
     resp = await client.post(
         f"{settings.api_url}/api/v1/notes",
-        json={"title": title, "content": "".join(body_parts), "folder": "insights"},
+        json={"title": title, "content": "".join(body_parts), "folder": "permanent"},
     )
     resp.raise_for_status()
     status_resp = await client.post(

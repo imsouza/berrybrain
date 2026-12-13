@@ -10,7 +10,7 @@ from berrybrain_api.artifact_state import (
     processable_edge_clause,
     processable_node_clause,
 )
-from berrybrain_api.job_contracts import judge_artifact_payload
+from berrybrain_api.job_contracts import artifact_version, judge_artifact_payload
 from berrybrain_api.jobs import (
     GENERATE_GRAPH_INSIGHTS,
     PENDING,
@@ -20,8 +20,8 @@ from berrybrain_api.jobs import (
     create_job,
     enqueue_job,
 )
+from berrybrain_api.judge_inputs import artifacts_to_judge, has_exhausted_job
 from berrybrain_api.models import (
-    ArtifactEvaluationRecord,
     GraphEdgeRecord,
     GraphNodeRecord,
     JobRecord,
@@ -84,79 +84,41 @@ def ensure_agent_monitoring(session: Session) -> dict:
     if insight_job is not None:
         queued.append({"type": insight_job.type, "id": insight_job.id})
 
-    evaluated_node_ids = set(
-        session.execute(
-            select(ArtifactEvaluationRecord.artifact_id).where(
-                ArtifactEvaluationRecord.artifact_type == "node"
-            )
-        ).scalars()
-    )
-    judge_candidates = list(
-        session.execute(
-            select(GraphNodeRecord)
-            .where(
-                GraphNodeRecord.created_by == "ai",
-                processable_node_clause(),
-                (
-                    GraphNodeRecord.id.not_in(evaluated_node_ids)
-                    | GraphNodeRecord.quality_gate_status.in_(("pending", "review"))
-                ),
-            )
-            .order_by(GraphNodeRecord.updated_at.asc(), GraphNodeRecord.id.asc())
-            .limit(3)
-        ).scalars()
-    )
-    for node in judge_candidates:
-        job = enqueue_job(
-            session,
-            "JUDGE_ARTIFACT",
-            judge_artifact_payload(
-                session,
-                "node",
-                node.id,
-                str((node.updated_at or now).timestamp()),
-            ),
-            priority=20,
-            max_attempts=2,
-        )
-        queued.append({"type": job.type, "id": job.id, "nodeId": node.id})
-
-    evaluated_edge_ids = set(
-        session.execute(
-            select(ArtifactEvaluationRecord.artifact_id).where(
-                ArtifactEvaluationRecord.artifact_type == "edge"
-            )
-        ).scalars()
-    )
-    edge_candidates = list(
-        session.execute(
-            select(GraphEdgeRecord)
-            .where(
+    for artifact_type, model, limit, conditions in (
+        (
+            "node",
+            GraphNodeRecord,
+            3,
+            (GraphNodeRecord.created_by == "ai", processable_node_clause()),
+        ),
+        (
+            "edge",
+            GraphEdgeRecord,
+            5,
+            (
                 GraphEdgeRecord.created_by.in_(("ai", "system")),
                 processable_edge_clause(),
-                (
-                    GraphEdgeRecord.id.not_in(evaluated_edge_ids)
-                    | GraphEdgeRecord.quality_gate_status.in_(("pending", "review"))
-                ),
-            )
-            .order_by(GraphEdgeRecord.updated_at.asc(), GraphEdgeRecord.id.asc())
-            .limit(5)
-        ).scalars()
-    )
-    for edge in edge_candidates:
-        job = enqueue_job(
-            session,
-            "JUDGE_ARTIFACT",
-            judge_artifact_payload(
-                session,
-                "edge",
-                edge.id,
-                str((edge.updated_at or now).timestamp()),
             ),
-            priority=20,
-            max_attempts=2,
-        )
-        queued.append({"type": job.type, "id": job.id, "edgeId": edge.id})
+        ),
+    ):
+        for artifact in artifacts_to_judge(
+            session, artifact_type, model, *conditions, limit=limit
+        ):
+            payload = judge_artifact_payload(
+                session,
+                artifact_type,
+                artifact.id,
+                artifact_version(artifact.updated_at or now),
+            )
+            if has_exhausted_job(session, payload["idempotency_key"]):
+                continue
+            job = enqueue_job(
+                session, "JUDGE_ARTIFACT", payload, priority=20, max_attempts=2
+            )
+            queued.append(
+                {"type": job.type, "id": job.id, f"{artifact_type}Id": artifact.id}
+            )
+    session.commit()
 
     candidates = list(
         session.execute(

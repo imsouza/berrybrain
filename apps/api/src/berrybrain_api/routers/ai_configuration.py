@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
+from berrybrain_api import __version__
 from berrybrain_api.agent_skills import (
     list_agent_skills,
     resolve_skills_dir,
@@ -1121,7 +1122,7 @@ def _probe_model_capability(
         data=json.dumps(body).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "BerryBrain/1.4.8",
+            "User-Agent": f"BerryBrain/{__version__}",
             **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
         },
         method="POST",
@@ -1249,7 +1250,7 @@ def _fetch_models(provider_id: str, endpoint: str, api_key: str) -> list[str]:
         request.add_header("Authorization", f"Bearer {api_key}")
     request.add_header("Accept", "application/json")
     # Identify this API client explicitly; Zen rejects urllib's default agent.
-    request.add_header("User-Agent", "BerryBrain/1.4.8")
+    request.add_header("User-Agent", f"BerryBrain/{__version__}")
     with urllib.request.urlopen(request, timeout=15) as response:
         if int(response.status) >= 400:
             raise ValueError("Provider returned an error")

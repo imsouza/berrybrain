@@ -283,10 +283,10 @@ def _upsert_note_connection(
     conn.provider = "deterministic"
     conn.model = "backlink-parser"
     conn.prompt_version = PROMPT_VERSION
-    if not (
-        conn.status in {"confirmed", "accepted", "applied", "reviewed"}
-        and status == "suggested"
-    ):
+    confirmed = conn.status in {"confirmed", "accepted", "applied", "reviewed"}
+    # A connection the user ignored stays ignored when it is derived again.
+    rejected = conn.status == "ignored" and created_by != "user"
+    if not rejected and not (confirmed and status == "suggested"):
         conn.status = status
     conn.updated_at = datetime.now(UTC)
     return conn

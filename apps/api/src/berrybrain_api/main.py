@@ -374,9 +374,16 @@ def model_router_capabilities():
 def search(q: str = Query(min_length=1, max_length=4000), limit: SearchLimit = 10):
     with SessionLocal() as session:
         query_vector = None
+        embedding_model = ""
         with suppress(Exception):
-            query_vector = generate_query_embedding(get_ai_config(session), q)
-        return {"results": hybrid_search(session, q, limit, query_vector)}
+            config = get_ai_config(session)
+            embedding_model = config.get("embedding_model") or ""
+            query_vector = generate_query_embedding(config, q)
+        return {
+            "results": hybrid_search(
+                session, q, limit, query_vector, embedding_model=embedding_model
+            )
+        }
 
 
 @app.get("/api/v1/home/summary")

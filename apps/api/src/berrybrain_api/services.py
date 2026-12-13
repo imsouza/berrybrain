@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -110,7 +112,10 @@ def create_connection(
     session.add(conn)
     session.flush()
     if provider:
-        from berrybrain_api.job_contracts import judge_artifact_payload
+        from berrybrain_api.job_contracts import (
+            artifact_version,
+            judge_artifact_payload,
+        )
         from berrybrain_api.jobs import enqueue_job
 
         enqueue_job(
@@ -120,7 +125,7 @@ def create_connection(
                 session,
                 "connection",
                 conn.id,
-                str(conn.updated_at.timestamp()),
+                artifact_version(conn.updated_at),
             ),
             priority=20,
         )
@@ -804,45 +809,43 @@ def find_similar_notes(
     vector: list[float],
     exclude_note_id: int | None = None,
     limit: int = 10,
+    *,
+    model: str = "",
 ) -> list[dict[str, Any]]:
-    embeddings = list(session.execute(select(EmbeddingRecord)).scalars())
-    results = []
-    for emb in embeddings:
+    """Notes ranked by their best vector; only vectors of one model compare."""
+    query = select(EmbeddingRecord)
+    if model:
+        query = query.where(EmbeddingRecord.model == model)
+    similarity_to = _cosine_to(vector)
+    best_by_note: dict[int, float] = {}
+    for emb in session.execute(query).scalars():
         if exclude_note_id and emb.note_id == exclude_note_id:
             continue
         try:
-            v = decode_embedding_vector(emb)
+            similarity = similarity_to(decode_embedding_vector(emb))
         except (json.JSONDecodeError, TypeError, ValueError):
             continue
-        if len(v) != len(vector):
-            continue
-        dot = sum(a * b for a, b in zip(vector, v))
-        norm_a = sum(a * a for a in vector) ** 0.5
-        norm_b = sum(a * a for a in v) ** 0.5
-        if norm_a == 0 or norm_b == 0:
-            continue
-        sim = dot / (norm_a * norm_b)
-        results.append((emb.note_id, sim))
+        if similarity is not None and similarity > best_by_note.get(emb.note_id, -2.0):
+            best_by_note[emb.note_id] = similarity
 
-    results.sort(key=lambda x: x[1], reverse=True)
-    note_ids = [r[0] for r in results[:limit]]
+    results = sorted(best_by_note.items(), key=lambda item: (-item[1], item[0]))[:limit]
     notes = {
         note_id: (title, path)
         for note_id, title, path in session.execute(
             select(NoteRecord.id, NoteRecord.title, NoteRecord.path).where(
-                NoteRecord.id.in_(note_ids)
+                NoteRecord.id.in_([note_id for note_id, _ in results])
             )
         ).all()
     }
-
     return [
         {
-            "note_id": nid,
-            "title": notes.get(nid, ("?", "?"))[0],
-            "path": notes.get(nid, ("?", "?"))[1],
-            "similarity": round(sim, 4),
+            "note_id": note_id,
+            "title": notes[note_id][0],
+            "path": notes[note_id][1],
+            "similarity": round(similarity, 4),
         }
-        for nid, sim in results[:limit]
+        for note_id, similarity in results
+        if note_id in notes
     ]
 
 
@@ -859,13 +862,15 @@ def find_similar_chunk_notes(
     if not source_embeddings:
         return []
 
-    source_vectors = []
+    similarity_by_model: dict[str, list[Callable[[list[float]], float | None]]] = {}
     for emb in source_embeddings:
         try:
-            source_vectors.append(decode_embedding_vector(emb))
+            similarity_by_model.setdefault(emb.model, []).append(
+                _cosine_to(decode_embedding_vector(emb))
+            )
         except (json.JSONDecodeError, TypeError, ValueError):
             continue
-    if not source_vectors:
+    if not similarity_by_model:
         return []
 
     rows = session.execute(
@@ -877,7 +882,11 @@ def find_similar_chunk_notes(
             & (ChunkRecord.chunk_index == EmbeddingRecord.chunk_index),
         )
         .join(NoteRecord, NoteRecord.id == EmbeddingRecord.note_id)
-        .where(EmbeddingRecord.note_id != source_note_id)
+        .where(
+            EmbeddingRecord.note_id != source_note_id,
+            # Vectors of different models live in unrelated spaces.
+            EmbeddingRecord.model.in_(list(similarity_by_model)),
+        )
     ).all()
 
     best_by_note: dict[int, dict[str, Any]] = {}
@@ -887,9 +896,9 @@ def find_similar_chunk_notes(
         except (json.JSONDecodeError, TypeError, ValueError):
             continue
         similarities = [
-            _cosine_similarity(source_vector, target_vector)
-            for source_vector in source_vectors
-            if len(source_vector) == len(target_vector)
+            similarity
+            for similarity_to in similarity_by_model[emb.model]
+            if (similarity := similarity_to(target_vector)) is not None
         ]
         if not similarities:
             continue
@@ -922,8 +931,11 @@ def find_similar_chunks_by_vector(
     query_vector: list[float],
     limit: int = 10,
     min_similarity: float = 0.15,
+    *,
+    model: str = "",
 ) -> list[dict[str, Any]]:
-    rows = session.execute(
+    similarity_to = _cosine_to(query_vector)
+    query = (
         select(EmbeddingRecord, ChunkRecord, NoteRecord)
         .join(
             ChunkRecord,
@@ -933,7 +945,10 @@ def find_similar_chunks_by_vector(
         )
         .join(NoteRecord, NoteRecord.id == EmbeddingRecord.note_id)
         .where(NoteRecord.content_hash == EmbeddingRecord.content_hash)
-    ).all()
+    )
+    if model:
+        query = query.where(EmbeddingRecord.model == model)
+    rows = session.execute(query).all()
 
     best_by_note: dict[int, dict[str, Any]] = {}
     for emb, chunk, note in rows:
@@ -941,10 +956,8 @@ def find_similar_chunks_by_vector(
             vector = decode_embedding_vector(emb)
         except (json.JSONDecodeError, TypeError, ValueError):
             continue
-        if len(vector) != len(query_vector):
-            continue
-        similarity = _cosine_similarity(query_vector, vector)
-        if similarity < min_similarity:
+        similarity = similarity_to(vector)
+        if similarity is None or similarity < min_similarity:
             continue
         current = best_by_note.get(note.id)
         if current is not None and similarity <= current["similarity"]:
@@ -971,13 +984,30 @@ def find_similar_chunks_by_vector(
     return sorted(best_by_note.values(), key=lambda item: item["score"])[:limit]
 
 
-def _cosine_similarity(left: list[float], right: list[float]) -> float:
-    dot = sum(a * b for a, b in zip(left, right))
-    norm_left = sum(a * a for a in left) ** 0.5
-    norm_right = sum(a * a for a in right) ** 0.5
-    if norm_left == 0 or norm_right == 0:
-        return 0.0
-    return dot / (norm_left * norm_right)
+def _dot(left: Sequence[float], right: Sequence[float]) -> float:
+    return sum(a * b for a, b in zip(left, right, strict=True))
+
+
+# Implemented in C since Python 3.12; the product image has it.
+_dot_product: Callable[[Sequence[float], Sequence[float]], float] = getattr(
+    math, "sumprod", _dot
+)
+
+
+def _cosine_to(
+    reference: Sequence[float],
+) -> Callable[[Sequence[float]], float | None]:
+    """Cosine against one fixed vector; None when the two are not comparable."""
+    size = len(reference)
+    reference_norm = math.sqrt(_dot_product(reference, reference))
+
+    def similarity_to(vector: Sequence[float]) -> float | None:
+        if len(vector) != size:
+            return None
+        norm = reference_norm * math.sqrt(_dot_product(vector, vector))
+        return _dot_product(reference, vector) / norm if norm else None
+
+    return similarity_to
 
 
 def encode_vector_blob(vector: list[float]) -> bytes:

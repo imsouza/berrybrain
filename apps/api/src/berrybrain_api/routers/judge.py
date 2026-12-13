@@ -30,6 +30,7 @@ from berrybrain_api.judge_committee import (
     save_judge_config,
     should_use_committee,
 )
+from berrybrain_api.judge_inputs import evaluation_fingerprint
 from berrybrain_api.models import (
     ArtifactEvaluationRecord,
     ConnectionRecord,
@@ -46,6 +47,13 @@ router = APIRouter(prefix="/api/v1/judge", tags=["judge"])
 logger = logging.getLogger(__name__)
 
 _VERDICT_ORDER = {"rejected": 0, "review": 1, "passed": 2}
+
+
+def _record_judged_input(
+    evaluation: ArtifactEvaluationRecord, artifact: object, fingerprint: str
+) -> None:
+    evaluation.input_fingerprint = fingerprint
+    evaluation.input_checked_at = getattr(artifact, "updated_at", None)
 
 
 def _validated_judge_score(value: object) -> float:
@@ -448,6 +456,11 @@ def submit_evaluation(eval_req: ArtifactEvaluationCreate):
                 )
                 if hasattr(artifact, "updated_at"):
                     artifact.updated_at = datetime.now(UTC).replace(tzinfo=None)
+                _record_judged_input(
+                    evaluation,
+                    artifact,
+                    evaluation_fingerprint(session, eval_req.artifact_type, artifact),
+                )
                 session.commit()
 
         return {"status": "success", "evaluation_id": evaluation.id}
@@ -566,6 +579,27 @@ async def evaluate_artifact_internal(req: EvaluateInternalRequest):
         elif hasattr(artifact, "source_evidence"):
             evidence = artifact.source_evidence
 
+        fingerprint = evaluation_fingerprint(session, req.artifact_type, artifact)
+        latest = (
+            session.get(ArtifactEvaluationRecord, artifact.latest_evaluation_id)
+            if artifact.latest_evaluation_id
+            else None
+        )
+        if (
+            latest is not None
+            and latest.input_fingerprint == fingerprint
+            and latest.verdict != "error"
+            and latest.verdict == artifact.quality_gate_status
+        ):
+            # Same content, evidence, sources and policy: same question.
+            return {
+                "status": "success",
+                "executionMode": "unchanged",
+                "evaluationId": latest.id,
+                "verdict": latest.verdict,
+                "score": latest.score,
+            }
+
         artifact_json = {
             k: v for k, v in artifact.__dict__.items() if not k.startswith("_")
         }
@@ -612,6 +646,7 @@ async def evaluate_artifact_internal(req: EvaluateInternalRequest):
                 )
                 if hasattr(artifact, "updated_at"):
                     artifact.updated_at = datetime.now(UTC).replace(tzinfo=None)
+                _record_judged_input(evaluation, artifact, fingerprint)
                 session.commit()
                 return {
                     "status": "success",
@@ -656,6 +691,7 @@ async def evaluate_artifact_internal(req: EvaluateInternalRequest):
                 )
                 if hasattr(artifact, "updated_at"):
                     artifact.updated_at = datetime.now(UTC).replace(tzinfo=None)
+                _record_judged_input(summary, artifact, fingerprint)
                 session.commit()
                 return {
                     "status": "success",
@@ -704,6 +740,7 @@ async def evaluate_artifact_internal(req: EvaluateInternalRequest):
             )
             if hasattr(artifact, "updated_at"):
                 artifact.updated_at = datetime.now(UTC).replace(tzinfo=None)
+            _record_judged_input(evaluation, artifact, fingerprint)
 
             session.commit()
             return {
@@ -966,6 +1003,27 @@ async def judge_committee(req: CommitteeRequest):
         evidence = getattr(
             artifact, "evidence", getattr(artifact, "source_evidence", "[]")
         )
+        fingerprint = evaluation_fingerprint(session, req.artifact_type, artifact)
+        latest = (
+            session.get(ArtifactEvaluationRecord, artifact.latest_evaluation_id)
+            if artifact.latest_evaluation_id
+            else None
+        )
+        if (
+            latest is not None
+            and latest.input_fingerprint == fingerprint
+            and latest.verdict != "error"
+            and latest.verdict == artifact.quality_gate_status
+        ):
+            # Same content, evidence, sources and policy: same question.
+            return {
+                "status": "success",
+                "executionMode": "unchanged",
+                "evaluationId": latest.id,
+                "verdict": latest.verdict,
+                "score": latest.score,
+            }
+
         artifact_json = {
             k: v for k, v in artifact.__dict__.items() if not k.startswith("_")
         }

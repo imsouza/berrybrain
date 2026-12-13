@@ -8,7 +8,7 @@ const source = readFileSync(new URL("../src/lib/pending-drafts.ts", import.meta.
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
 const sandbox = { exports: {} };
 vm.runInNewContext(compiled, sandbox);
-const { draftKey, keepDraft, readDraft, acknowledgeDraft, forgetDraft } = sandbox.exports;
+const { draftKey, keepDraft, readDraft, acknowledgeDraft, adoptRenamedHeading, forgetDraft } = sandbox.exports;
 
 test("pending drafts survive remount lookup, but never cross session or note", () => {
   const key = draftKey("", "session-one", "a.md");
@@ -34,4 +34,13 @@ test("discard and returning to base remove retained text", () => {
   assert.equal(readDraft(key), undefined);
   keepDraft(key, { text: "base", baseContent: "base", baseHash: "h1" });
   assert.equal(readDraft(key), undefined);
+});
+
+test("a rename updates the heading without dropping text typed meanwhile", () => {
+  const before = "# Old\n\nBody";
+  const after = "# New\n\nBody";
+  assert.equal(adoptRenamedHeading(before, after, before), after);
+  assert.equal(adoptRenamedHeading(before, after, "# Old\n\nBody typed"), "# New\n\nBody typed");
+  assert.equal(adoptRenamedHeading(before, after, "# Mine\n\nBody"), "# Mine\n\nBody");
+  assert.equal(adoptRenamedHeading(before, before, "draft"), "draft");
 });

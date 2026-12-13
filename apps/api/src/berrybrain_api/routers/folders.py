@@ -15,6 +15,7 @@ from berrybrain_api.models import (
     NoteRecord,
     VaultRecord,
 )
+from berrybrain_api.note_links import NoteLinkChange
 from berrybrain_api.sync import sync_note_record
 
 router = APIRouter(prefix="/api/v1/folders", tags=["folders"])
@@ -257,12 +258,18 @@ def rename_folder(folder_path: str, payload: dict) -> dict:
             raise
         from berrybrain_api.routers.notes import _update_internal_links
 
-        for old_note_path, new_note_path in moves.items():
+        for new_note_path in moves.values():
             record = sync_note_record(session, root, new_note_path)
             enqueue_note_changed_jobs(
                 session, record.path, "NOTE_MOVED", record.content_hash
             )
-            _update_internal_links(session, old_note_path, new_note_path)
+        _update_internal_links(
+            session,
+            [
+                NoteLinkChange(old_path=old_note_path, new_path=new_note_path)
+                for old_note_path, new_note_path in moves.items()
+            ],
+        )
     return {"name": new_name, "path": new_path.relative_to(root).as_posix()}
 
 

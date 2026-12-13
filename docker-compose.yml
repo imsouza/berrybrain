@@ -98,7 +98,7 @@ services:
       retries: 3
 
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.11-810901eb5
     profiles:
       - web-validation
       - full
@@ -111,7 +111,7 @@ services:
       - searxng_config:/etc/searxng
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.22
     profiles:
       - ollama
       - full
@@ -125,7 +125,7 @@ services:
       - OLLAMA_HOST=0.0.0.0
 
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.20.3
     profiles:
       - vector-qdrant
       - full
@@ -135,13 +135,14 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:6333/readyz"]
+      # The image has no wget, curl or Python.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333; printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
       interval: 30s
       timeout: 5s
       retries: 3
 
   chroma:
-    image: chromadb/chroma:latest
+    image: chromadb/chroma:1.5.9
     profiles:
       - vector-chroma
       - full
@@ -149,9 +150,10 @@ services:
     ports:
       - "${BERRYBRAIN_CHROMA_BIND:-127.0.0.1}:${BERRYBRAIN_CHROMA_PORT:-8001}:8000"
     volumes:
-      - chroma_data:/chroma/chroma
+      - chroma_data:/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v2/heartbeat').read()"]
+      # The image has no wget, curl or Python.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000; printf 'GET /api/v2/heartbeat HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
       interval: 30s
       timeout: 5s
       retries: 3

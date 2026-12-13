@@ -21,12 +21,17 @@ from berrybrain_api.models import (
     UserSessionRecord,
 )
 from berrybrain_api.security import (
+    DEVICE_COOKIE_DAYS,
+    DEVICE_COOKIE_NAME,
     assert_csrf,
+    assert_login_allowed,
     assert_rate_limit,
     audit_event,
     create_otp,
     create_user_session,
     hash_password,
+    login_source,
+    new_device_token,
     normalize_email,
     record_attempt,
     require_session_user,
@@ -239,6 +244,21 @@ def _set_auth_cookies(
     )
 
 
+def _remember_device(
+    response: Response, user: UserRecord, remember_me: bool = True
+) -> None:
+    settings = get_settings()
+    response.set_cookie(
+        DEVICE_COOKIE_NAME,
+        new_device_token(settings, user.email),
+        httponly=True,
+        secure=settings.session_secure_cookie,
+        samesite="lax",
+        max_age=DEVICE_COOKIE_DAYS * 24 * 60 * 60 if remember_me else None,
+        path="/",
+    )
+
+
 def _clear_auth_cookies(response: Response) -> None:
     settings = get_settings()
     response.delete_cookie(settings.session_cookie_name, path="/")
@@ -312,6 +332,7 @@ def setup_admin(
             session, settings, request, user, remember_me=True
         )
         _set_auth_cookies(response, session_token, csrf_token, remember_me=True)
+        _remember_device(response, user)
         record_attempt(session, request, "setup", admin_email, True)
         return {
             "status": "configured",
@@ -376,7 +397,8 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         else normalize_email(identifier)
     )
     with SessionLocal() as session:
-        assert_rate_limit(session, request, settings, "login", email)
+        source = login_source(request, settings, email)
+        assert_login_allowed(session, settings, email, source)
         generic_error = HTTPException(
             status_code=401, detail="Invalid username/email or password"
         )
@@ -384,29 +406,41 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
             select(UserRecord).where(UserRecord.email == email)
         ).scalar_one_or_none()
         if user is None:
-            record_attempt(session, request, "login", email, False, "not_found")
+            record_attempt(
+                session, request, "login", email, False, "not_found", source=source
+            )
             raise generic_error
         locked_until = _as_utc(user.locked_until)
         if locked_until and locked_until > datetime.now(UTC):
-            record_attempt(session, request, "login", email, False, "locked")
+            record_attempt(
+                session, request, "login", email, False, "locked", source=source
+            )
             raise HTTPException(status_code=423, detail="Account temporarily locked")
         if not verify_password(
             payload.password, user.password_hash, settings.session_secret
         ):
+            # ``locked_until`` also ends open sessions, so only an administrator
+            # sets it. Guessing is stopped per source in assert_login_allowed.
             user.failed_login_count += 1
-            if user.failed_login_count >= 5:
-                user.locked_until = datetime.now(UTC) + timedelta(
-                    minutes=settings.auth_lockout_minutes
-                )
             session.commit()
-            record_attempt(session, request, "login", email, False, "bad_password")
+            record_attempt(
+                session, request, "login", email, False, "bad_password", source=source
+            )
             raise generic_error
         if not user.email_verified:
             code, _challenge = create_otp(
                 session, settings, user, email, "email_verification"
             )
             delivery = send_otp_email(settings, email, code, "email_verification")
-            record_attempt(session, request, "login", email, False, "email_unverified")
+            record_attempt(
+                session,
+                request,
+                "login",
+                email,
+                False,
+                "email_unverified",
+                source=source,
+            )
             return {
                 "status": "verification_required",
                 "delivery": delivery["status"],
@@ -415,7 +449,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         if user.two_factor_enabled:
             code, challenge = create_otp(session, settings, user, email, "login_2fa")
             delivery = send_otp_email(settings, email, code, "login_2fa")
-            record_attempt(session, request, "login", email, True)
+            record_attempt(session, request, "login", email, True, source=source)
             audit_event(
                 session,
                 request,
@@ -442,7 +476,8 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
             csrf_token,
             remember_me=payload.remember_me,
         )
-        record_attempt(session, request, "login", email, True)
+        _remember_device(response, user, payload.remember_me)
+        record_attempt(session, request, "login", email, True, source=source)
         audit_event(session, request, "LOGIN_COMPLETED", user, "user", str(user.id))
         return {
             "status": "authenticated",
@@ -474,6 +509,7 @@ def verify_2fa(
         _set_auth_cookies(
             response, session_token, csrf_token, remember_me=payload.remember_me
         )
+        _remember_device(response, user, payload.remember_me)
         record_attempt(session, request, "verify_2fa", email, True)
         audit_event(session, request, "LOGIN_COMPLETED", user, "user", str(user.id))
         return {

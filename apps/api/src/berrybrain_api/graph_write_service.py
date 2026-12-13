@@ -27,6 +27,7 @@ from berrybrain_api.graph_contracts import (
     stored_node_types,
 )
 from berrybrain_api.graph_feedback import (
+    FeedbackDecision,
     edge_artifact_key,
     edge_source_note_ids,
     node_artifact_key,
@@ -47,6 +48,26 @@ from berrybrain_api.models import (
     GraphNodeRecord,
     SemanticClusterAssignmentRecord,
     SemanticProfileRecord,
+)
+
+# Writes one edge per note for each pair of concepts found together.
+SHARED_CONTEXT_LINKER = "subagent:concept-linker"
+_EDGE_CONTENT_FIELDS = (
+    "label",
+    "reason",
+    "evidence",
+    "source_note_ids",
+    "confidence",
+    "ontology_property",
+    "semantic_status",
+    "quality_gate_status",
+    "status",
+    "created_by",
+    "created_by_model",
+    "provider",
+    "model",
+    "prompt_version",
+    "ai_notes",
 )
 
 AI_EVIDENCE_FIELDS = {
@@ -283,6 +304,10 @@ def _edge_state(edge: GraphEdgeRecord) -> dict[str, Any]:
     }
 
 
+def _edge_content(edge: GraphEdgeRecord) -> tuple[Any, ...]:
+    return tuple(getattr(edge, name) for name in _EDGE_CONTENT_FIELDS)
+
+
 class GraphWriteService:
     """Single mutation boundary for graph structure and user decisions."""
 
@@ -421,7 +446,10 @@ class GraphWriteService:
             self.session.add(existing)
             self.session.flush()
             if created_by == "ai":
-                from berrybrain_api.job_contracts import judge_artifact_payload
+                from berrybrain_api.job_contracts import (
+                    artifact_version,
+                    judge_artifact_payload,
+                )
                 from berrybrain_api.jobs import enqueue_job
 
                 enqueue_job(
@@ -431,7 +459,7 @@ class GraphWriteService:
                         self.session,
                         "node",
                         existing.id,
-                        str(existing.updated_at.timestamp()),
+                        artifact_version(existing.updated_at),
                     ),
                     priority=20,
                 )
@@ -556,7 +584,10 @@ class GraphWriteService:
         if state_changed:
             existing.updated_at = datetime.now(UTC)
         if became_ai_generated:
-            from berrybrain_api.job_contracts import judge_artifact_payload
+            from berrybrain_api.job_contracts import (
+                artifact_version,
+                judge_artifact_payload,
+            )
             from berrybrain_api.jobs import enqueue_job
 
             enqueue_job(
@@ -566,7 +597,7 @@ class GraphWriteService:
                     self.session,
                     "node",
                     existing.id,
-                    str(existing.updated_at.timestamp()),
+                    artifact_version(existing.updated_at),
                 ),
                 priority=20,
             )
@@ -646,11 +677,9 @@ class GraphWriteService:
         source_node = self.session.get(GraphNodeRecord, source_node_id)
         target_node = self.session.get(GraphNodeRecord, target_node_id)
         assert source_node is not None and target_node is not None
-        feedback_decision = resolve_feedback(
-            self.session,
-            artifact_kind="edge",
-            artifact_key=edge_artifact_key(source_node, target_node, canonical_type),
-            source_note_ids=sorted(set(source_note_ids or [])),
+        supporting_ids = sorted(set(source_note_ids or []))
+        canonical_type, feedback_decision = self._decided_edge_type(
+            source_node, target_node, canonical_type, supporting_ids
         )
 
         existing_edge = self.session.execute(
@@ -660,6 +689,21 @@ class GraphWriteService:
                 GraphEdgeRecord.type == canonical_type,
             )
         ).scalar_one_or_none()
+        if (
+            existing_edge is not None
+            and created_by == SHARED_CONTEXT_LINKER
+            and existing_edge.created_by == SHARED_CONTEXT_LINKER
+        ):
+            # Each call brings one more note that mentions both concepts.
+            known_ids = set(edge_source_note_ids(existing_edge))
+            if set(supporting_ids) <= known_ids:
+                reason = existing_edge.reason or reason
+                evidence = _json_list(existing_edge.evidence) or evidence
+                replace_evidence = True
+            supporting_ids = sorted(known_ids | set(supporting_ids))
+            canonical_type, feedback_decision = self._decided_edge_type(
+                source_node, target_node, canonical_type, supporting_ids
+            )
         if existing_edge is None:
             edge = GraphEdgeRecord(
                 source_node_id=source_node_id,
@@ -673,6 +717,8 @@ class GraphWriteService:
             edge = existing_edge
             created = False
         before = _edge_state(edge)
+        previous_content = None if created else _edge_content(edge)
+        previous_confidence_at = edge.confidence_updated_at
         merged_evidence = (
             evidence if replace_evidence else _json_list(edge.evidence) + evidence
         )
@@ -683,7 +729,7 @@ class GraphWriteService:
         edge.label = label or edge.label or canonical_type.replace("_", " ")
         edge.reason = reason.strip()
         edge.evidence = _json_dump(list(unique_evidence.values()))
-        edge.source_note_ids = _json_dump(sorted(set(source_note_ids or [])))
+        edge.source_note_ids = _json_dump(supporting_ids)
         confidence_signals = [
             ConfidenceSignal(
                 1.0,
@@ -728,14 +774,28 @@ class GraphWriteService:
         edge.provider = provider
         edge.model = model
         edge.prompt_version = prompt_version
+        if (
+            status == "suggested"
+            and feedback_decision
+            and feedback_decision.action == "confirmed"
+        ):
+            # Deriving the edge again must not undo what the user confirmed.
+            status = "confirmed"
         edge.status = "ignored" if suppressed else status
         if suppressed:
             edge.quality_gate_status = "rejected"
-        edge.updated_at = datetime.now(UTC)
         metadata = {"pipeline_run_id": pipeline_run_id} if pipeline_run_id else {}
         edge.ai_notes = _json_dump(metadata) if metadata else edge.ai_notes
+        if previous_content is not None and previous_content == _edge_content(edge):
+            # Same edge as before: not an update, so nothing to log or review.
+            edge.confidence_updated_at = previous_confidence_at
+            return edge
+        edge.updated_at = datetime.now(UTC)
         if created and created_by == "ai":
-            from berrybrain_api.job_contracts import judge_artifact_payload
+            from berrybrain_api.job_contracts import (
+                artifact_version,
+                judge_artifact_payload,
+            )
             from berrybrain_api.jobs import enqueue_job
 
             enqueue_job(
@@ -745,7 +805,7 @@ class GraphWriteService:
                     self.session,
                     "edge",
                     edge.id,
-                    str(edge.updated_at.timestamp()),
+                    artifact_version(edge.updated_at),
                 ),
                 priority=20,
             )
@@ -760,6 +820,36 @@ class GraphWriteService:
         )
         self._persist(edge)
         return edge
+
+    def _decided_edge_type(
+        self,
+        source: GraphNodeRecord,
+        target: GraphNodeRecord,
+        edge_type: str,
+        source_note_ids: list[int],
+    ) -> tuple[str, FeedbackDecision | None]:
+        """Follow the type the user gave to this edge, newest correction last."""
+        decision = resolve_feedback(
+            self.session,
+            artifact_kind="edge",
+            artifact_key=edge_artifact_key(source, target, edge_type),
+            source_note_ids=source_note_ids,
+        )
+        while decision is not None and decision.action == "corrected":
+            corrected = str(decision.replacement.get("type") or "")
+            if not corrected or canonical_edge_type(corrected) == edge_type:
+                break
+            following = resolve_feedback(
+                self.session,
+                artifact_kind="edge",
+                artifact_key=edge_artifact_key(source, target, corrected),
+                source_note_ids=source_note_ids,
+            )
+            edge_type = canonical_edge_type(corrected)
+            if following is None or following.record_id < decision.record_id:
+                break
+            decision = following
+        return edge_type, decision
 
     def set_node_status(
         self, node_id: int, status: str, *, user_decision: bool = False

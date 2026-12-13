@@ -464,6 +464,11 @@ class ArtifactEvaluationRecord(Base):
     provider: Mapped[str] = mapped_column(String(80), nullable=False)
     model: Mapped[str] = mapped_column(String(160), nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(80), nullable=False, default="")
+    # What the Judge saw; see judge_inputs. Empty in rows older than v1.5.2.
+    input_fingerprint: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    input_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
 

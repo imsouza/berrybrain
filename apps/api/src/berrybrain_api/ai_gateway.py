@@ -16,6 +16,7 @@ from typing import Any, TypeVar
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from berrybrain_api import __version__
 from berrybrain_api.ai_configuration import (
     PROVIDERS,
     is_gemini_endpoint_url,
@@ -852,7 +853,7 @@ def _cloud_json(
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "User-Agent": "BerryBrain/1.4.8",
+            "User-Agent": f"BerryBrain/{__version__}",
         },
         method="POST",
     )
