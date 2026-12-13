@@ -24,6 +24,8 @@ All notable BerryBrain changes are documented here.
   cites are deleted or no longer contain its evidence.
 - Require two notes for imported insights that relate several notes.
 - Do not evaluate the same content with the Judge on every heartbeat.
+- Share one job when two requests create it at the same time, instead of failing
+  one of them (seen as a 500 error on the worker heartbeat).
 - Fix note creation from an insight, which always failed.
 - Do not turn Portuguese sentence openers and month names into concepts.
 
