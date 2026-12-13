@@ -390,6 +390,10 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         if locked_until and locked_until > datetime.now(UTC):
             record_attempt(session, request, "login", email, False, "locked")
             raise HTTPException(status_code=423, detail="Account temporarily locked")
+        if locked_until:
+            # The lock was served: start a new count, or one typo locks it again.
+            user.failed_login_count = 0
+            user.locked_until = None
         if not verify_password(
             payload.password, user.password_hash, settings.session_secret
         ):

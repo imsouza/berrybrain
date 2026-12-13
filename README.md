@@ -1247,7 +1247,8 @@ Never expose the plain HTTP ports directly. Terminate TLS with a proxy (Caddy, n
 
 ```ini
 BERRYBRAIN_SESSION_SECURE_COOKIE=true
-BERRYBRAIN_TRUST_X_FORWARDED_FOR=true   # only if your proxy sets X-Forwarded-For
+BERRYBRAIN_TRUST_X_FORWARDED_FOR=true   # only if your proxy appends to X-Forwarded-For
+BERRYBRAIN_TRUSTED_PROXY_HOPS=1         # proxies in front of the API; a CDN adds one
 BERRYBRAIN_PUBLIC_APP_URL=https://your.domain
 BERRYBRAIN_CORS_ORIGINS=https://your.domain
 ```

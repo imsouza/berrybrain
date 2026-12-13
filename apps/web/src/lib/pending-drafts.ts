@@ -24,3 +24,17 @@ export function acknowledgeDraft(key: string | null, savedText: string, savedHas
   if (current.text === savedText) pending.delete(key);
   else pending.set(key, { ...current, baseContent: savedText, baseHash: savedHash });
 }
+
+/** Carry the title heading the server changed on rename into the open draft. */
+export function adoptRenamedHeading(before: string, after: string, draft: string): string {
+  if (draft === before) return after;
+  const oldLines = before.split("\n");
+  const newLines = after.split("\n");
+  const changed = oldLines.findIndex((line, index) => line !== newLines[index]);
+  if (changed < 0) return draft;
+  const draftLines = draft.split("\n");
+  const position = draftLines.indexOf(oldLines[changed]);
+  if (position < 0) return draft;
+  draftLines[position] = newLines[changed];
+  return draftLines.join("\n");
+}

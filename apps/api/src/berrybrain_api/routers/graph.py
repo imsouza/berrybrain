@@ -48,7 +48,7 @@ from berrybrain_api.graph_semantic_service import (
     resolve_semantic_candidate,
 )
 from berrybrain_api.graph_write_service import GraphWriteService
-from berrybrain_api.job_contracts import judge_artifact_payload
+from berrybrain_api.job_contracts import artifact_version, judge_artifact_payload
 from berrybrain_api.jobs import (
     ENRICH_GRAPH_NODE,
     EXPAND_KNOWLEDGE_GRAPH,
@@ -189,7 +189,8 @@ def _graph_version(session: Session) -> int:
         if node_updated or edge_updated
         else None
     )
-    return int(latest.timestamp() * 1_000_000) if latest else 0
+    # Stored values are naive UTC; get_graph_delta reads the version back as UTC.
+    return int(latest.replace(tzinfo=UTC).timestamp() * 1_000_000) if latest else 0
 
 
 def _serialize_paged_node(node: GraphNodeRecord) -> dict[str, Any]:
@@ -975,7 +976,7 @@ def update_graph_node(node_id: int, payload: UpdateGraphNodeRequest) -> dict:
                 session,
                 "node",
                 node.id,
-                str(node.updated_at.timestamp()) if node.updated_at else str(version),
+                artifact_version(node.updated_at) or str(version),
             ),
             priority=20,
             max_attempts=2,
@@ -1076,7 +1077,7 @@ def update_graph_edge_type(edge_id: int, payload: EdgeTypeRequest) -> dict:
                 session,
                 "edge",
                 edge.id,
-                str(edge.updated_at.timestamp()) if edge.updated_at else str(version),
+                artifact_version(edge.updated_at) or str(version),
             ),
             priority=20,
             max_attempts=2,
@@ -1309,7 +1310,6 @@ def regenerate_node_semantic_analysis(node_id: int) -> dict:
 @router.post("/nodes/{node_id}/enrich-ai")
 async def enrich_graph_node_with_ai(node_id: int, response: Response) -> dict:
     response.headers["Deprecation"] = "true"
-    response.headers["Sunset"] = "Wed, 30 Sep 2026 23:59:59 GMT"
     response.headers["Link"] = (
         f"</api/v1/graph/nodes/{node_id}/semantic-analysis/regenerate>; "
         'rel="successor-version"'
@@ -1453,7 +1453,6 @@ async def enrich_graph_node_with_ai(node_id: int, response: Response) -> dict:
 @router.post("/nodes/{node_id}/validate-web")
 def validate_node_web(node_id: int, response: Response) -> dict:
     response.headers["Deprecation"] = "true"
-    response.headers["Sunset"] = "Wed, 30 Sep 2026 23:59:59 GMT"
     response.headers["Link"] = '</api/v1/graph/research-runs>; rel="successor-version"'
     settings = get_settings()
     with SessionLocal() as session:

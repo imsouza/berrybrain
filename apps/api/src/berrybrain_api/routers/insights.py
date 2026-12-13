@@ -16,6 +16,7 @@ from berrybrain_api.graph_inference_service import (
     persist_graph_inference,
     request_inference_owner_id,
 )
+from berrybrain_api.insight_lifecycle import minimum_support
 from berrybrain_api.jobs import GENERATE_GRAPH_INSIGHTS, create_job
 from berrybrain_api.learning import record_learning_event
 from berrybrain_api.models import InsightRecord, JobRecord, NoteRecord
@@ -466,6 +467,11 @@ def sync_insights_from_ai(payload: SyncInsightsRequest) -> dict:
                     {"title": title[:120], "reason": "missing_related_notes"}
                 )
                 continue
+            if len(related_note_ids) < minimum_support(str(itype)):
+                skipped.append(
+                    {"title": title[:120], "reason": "insufficient_note_support"}
+                )
+                continue
 
             persisted = create_insight(
                 session,
@@ -508,6 +514,15 @@ def list_insights(limit: int = 10) -> dict:
             "insights": [serialize_insight(i) for i in insights],
             "autoGeneration": auto_job,
         }
+
+
+@router.get("/id/{insight_id}")
+def get_insight(insight_id: int) -> dict:
+    with SessionLocal() as session:
+        insight = session.get(InsightRecord, insight_id)
+        if insight is None:
+            raise HTTPException(status_code=404, detail="Insight not found")
+        return {"insight": serialize_insight(insight)}
 
 
 @router.post("/from-inference")

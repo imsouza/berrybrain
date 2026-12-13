@@ -232,10 +232,21 @@ def revoke_service_token(session: Session, token_id: int) -> ServiceTokenRecord:
 
 
 def client_ip(request: Request) -> str:
+    """Address of the client, as seen by the outermost trusted proxy.
+
+    Each proxy appends the address that connected to it, so only the last
+    entries are reliable: the client can send any value at the start.
+    """
     settings = get_settings()
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if settings.trust_x_forwarded_for and forwarded:
-        return forwarded.split(",", 1)[0].strip()[:80]
+    if settings.trust_x_forwarded_for:
+        hops = [
+            hop.strip()
+            for header in request.headers.getlist("x-forwarded-for")
+            for hop in header.split(",")
+            if hop.strip()
+        ]
+        if hops:
+            return hops[-min(settings.trusted_proxy_hops, len(hops))][:80]
     return (request.client.host if request.client else "")[:80]
 
 

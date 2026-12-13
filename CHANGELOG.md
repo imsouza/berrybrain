@@ -4,6 +4,47 @@ All notable BerryBrain changes are documented here.
 
 ## Unreleased
 
+### Notes and links
+
+- Renaming or moving a note also updates its title heading and every
+  `[[link]]` by title, slug or path, reading the linking notes from disk so that
+  external edits are no longer overwritten. An ambiguous name is left alone.
+- One file that is not UTF-8 no longer stops the Vault scan: it is skipped,
+  logged and reported as `unreadable`.
+
+### Derived graph and insights
+
+- Keep user decisions across graph rebuilds: confirmed edges stay confirmed,
+  ignored note connections stay ignored and a corrected edge type is respected.
+- Retire a backlink when the link is removed from the note.
+- Cite every note that mentions both concepts in a shared-context edge, and drop
+  the titles of deleted notes from its evidence.
+- Keep one insight per finding when its number of notes changes, merge the
+  duplicates left by older versions, and retire an insight when the notes it
+  cites are deleted or no longer contain its evidence.
+- Require two notes for imported insights that relate several notes.
+- Do not evaluate the same content with the Judge on every heartbeat.
+- Fix note creation from an insight, which always failed.
+- Do not turn Portuguese sentence openers and month names into concepts.
+
+### Search and Ask
+
+- Fix the inverted relevance order of text search, ignore diacritics, and reach
+  chunks of older notes in large Vaults.
+- Compare only vectors of the same embedding model, list each note once, and
+  fix the similar-notes route for notes with several chunks.
+- Do not compute embeddings that the local vector store would discard.
+- Activate an Agent Skill only on a real request for it.
+
+### Security and operation
+
+- Identify clients by the address added by the trusted proxy
+  (`BERRYBRAIN_TRUSTED_PROXY_HOPS`) instead of one that the client can choose.
+- Refuse every example value of the API token and session secret in production.
+- Start a new failure count after an account lock has been served.
+- Raise the default request limit to 36 MiB so a 25 MB attachment fits.
+- Update `next`, `dompurify` and `pypdf`, and remove the unused `framer-motion`.
+
 ## 1.5.1 - 2026-11-16
 
 - Enforce two-note minimum-support invariant (`MIN_INSIGHT_SUPPORT_NOTES = 2`)

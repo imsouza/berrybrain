@@ -95,6 +95,27 @@ class AgentSkillsTest(unittest.TestCase):
         self.assertTrue(rfc_matches)
         self.assertEqual(rfc_matches[0].id, "technical-documentation-rfc")
 
+    def test_factual_questions_do_not_activate_unrelated_skills(self) -> None:
+        for question in (
+            "On what date did the creator of Peace Concluded die?",
+            "Who is the chief judge of Friday Osanebi's birthplace?",
+            "What did I write about Kant?",
+            "Resuma minhas notas sobre banco de dados",
+            "Quando é a prova de cálculo?",
+            "Quais notas falam do meu pai?",
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(select_skills_for_context(question), [])
+
+    def test_explicit_requests_still_activate_their_skill(self) -> None:
+        for question, expected in (
+            ("Crie flashcards sobre mitose", "study-guide-active-recall"),
+            ("Monte um cronograma para o projeto", "project-roadmap-planning"),
+            ("Prepare um plano de aula sobre frações", "pedagogical-lesson-plan"),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(select_skills_for_context(question)[0].id, expected)
+
     def test_query_tokens_strips_output_format_words_to_preserve_vault_subject(
         self,
     ) -> None:

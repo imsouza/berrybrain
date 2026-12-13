@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AutosaveStatus, Insight, JobSummary, NoteDetail, NoteSummary, Stats, Toast } from "@/types";
-import { acknowledgeDraft, draftKey, forgetDraft, keepDraft, readDraft } from "@/lib/pending-drafts";
+import { acknowledgeDraft, adoptRenamedHeading, draftKey, forgetDraft, keepDraft, readDraft } from "@/lib/pending-drafts";
 import { readResource } from "@/lib/read-resource";
 
 export function getApiUrl() {
@@ -368,6 +368,11 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
       const updated = await r.json();
       if (navigation === navigationRef.current && activeRef.current?.path === active.path) {
         const renamed = { ...activeRef.current, ...updated };
+        // The server also rewrites the title heading. Adopt it, or the next
+        // autosave would put the old heading back over the renamed note.
+        const text = adoptRenamedHeading(activeRef.current.content, updated.content, draftRef.current);
+        draftRef.current = text;
+        setDraft(text);
         forgetDraft(draftKey(api, readCsrf(), active.path));
         keepDraft(draftKey(api, readCsrf(), renamed.path), {
           text: draftRef.current, baseContent: renamed.content, baseHash: renamed.content_hash,

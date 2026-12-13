@@ -173,7 +173,7 @@ def _maintenance_covers(job_type: str, older: dict, newer: dict) -> bool:
     if any(type(node) is not int for node in old_nodes + new_nodes):
         return False
     return old == new and (
-        not new_nodes or bool(old_nodes) and set(old_nodes) <= set(new_nodes)
+        not new_nodes or (bool(old_nodes) and set(old_nodes) <= set(new_nodes))
     )
 
 

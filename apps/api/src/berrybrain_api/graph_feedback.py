@@ -16,6 +16,7 @@ from berrybrain_api.graph_contracts import (
     canonical_node_type,
     normalize_graph_label,
 )
+from berrybrain_api.insight_lifecycle import stable_insight_label
 from berrybrain_api.models import GraphEdgeRecord, GraphFeedbackRecord, GraphNodeRecord
 
 NEGATIVE_ACTIONS = frozenset({"ignored", "deleted"})
@@ -71,7 +72,11 @@ def context_key(source_note_ids: list[int] | tuple[int, ...] | set[int]) -> str:
 
 
 def node_artifact_key(node_type: str, label: str) -> str:
-    return f"node:{canonical_node_type(node_type)}:{normalize_graph_label(label)}"
+    canonical_type = canonical_node_type(node_type)
+    if canonical_type == "insight":
+        # The title carries a count that changes; the decision must outlive it.
+        label = stable_insight_label(label)
+    return f"node:{canonical_type}:{normalize_graph_label(label)}"
 
 
 def edge_artifact_key(
