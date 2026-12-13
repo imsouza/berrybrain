@@ -27,7 +27,10 @@ ENCRYPTED_PREFIX = _ENCRYPTION_PREFIX
 def _secret_key() -> bytes:
     secret = get_settings().session_secret or os.getenv("BERRYBRAIN_SESSION_SECRET", "")
     if not secret:
-        secret = "berrybrain-local-settings-secret"
+        # A key written in public source code would only look like encryption.
+        raise RuntimeError(
+            "BERRYBRAIN_SESSION_SECRET must be set to store or read provider keys"
+        )
     return hashlib.sha256(secret.encode("utf-8")).digest()
 
 

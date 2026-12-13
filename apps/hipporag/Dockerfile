@@ -3,10 +3,10 @@ FROM python:3.11-slim
 WORKDIR /app
 
 # ponytail: only stdlib + fastapi/httpx needed (no torch/igraph/vLLM)
-COPY apps/hipporag/requirements.txt .
+COPY apps/hipporag/requirements.txt apps/hipporag/constraints.txt ./
 RUN pip install --no-cache-dir --upgrade \
         "setuptools>=84.0.0" \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -c constraints.txt -r requirements.txt
 
 COPY apps/hipporag/main.py .
 

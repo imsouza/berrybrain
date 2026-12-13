@@ -41,7 +41,16 @@ All notable BerryBrain changes are documented here.
 - Identify clients by the address added by the trusted proxy
   (`BERRYBRAIN_TRUSTED_PROXY_HOPS`) instead of one that the client can choose.
 - Refuse every example value of the API token and session secret in production.
-- Start a new failure count after an account lock has been served.
+- Wrong passwords block the address that sent them, not the account: a stranger
+  can no longer lock the owner out or end open sessions. Guessing from many
+  addresses has a limit per account.
+- Refuse to store provider keys without `BERRYBRAIN_SESSION_SECRET` instead of
+  using a key written in the source code.
+- Install exact Python versions (`constraints.txt`) in the images and in CI, and
+  use fixed versions of the optional service images.
+- Keep the Chroma index when its container is recreated (the volume was mounted
+  on an unused path), and fix the Qdrant and Chroma health checks.
+- Record the sources and licences of the adapted Agent Skills.
 - Raise the default request limit to 36 MiB so a 25 MB attachment fits.
 - Update `next`, `dompurify` and `pypdf`, and remove the unused `framer-motion`.
 

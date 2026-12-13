@@ -1437,7 +1437,7 @@ BerryBrain ships with a hardened, fail-closed security model. The API enforces a
 - Argon2id password hashing (PBKDF2 fallback) with the session secret as pepper.
 - Session and CSRF cookies signed with HMAC; `SameSite=Lax`.
 - First-run local owner setup with configurable username alias, session login/logout, and owner provisioning.
-- Progressive rate limiting and account lockout on repeated failures.
+- Login limits per address, and per account for guessing from many addresses; wrong passwords never end the owner's open sessions.
 - Authenticated owner gate on maintenance, settings danger, backups, system reset, and legacy maintenance endpoints.
 - Fail-closed auth middleware: missing/invalid credentials are denied, not allowed.
 - Path-traversal protection on backup IDs.

@@ -8,6 +8,8 @@ This directory contains BerryBrain's standardized library of **1,576 Markdown Ag
 - **265 Fabric Cognitive Patterns (`skills/fabric/*.md`, adapted from `danielmiessler/fabric`)**: Claim analysis (`analyze-claims`), paper analysis (`analyze-paper`), threat modeling (`threat-model`), wisdom extraction (`extract-wisdom`), debate synthesis, essay structuring, and transparency auditing.
 - **19 Anthropic Workflow Skills (`skills/anthropic/*.md`, adapted from `anthropics/skills`)**: Document co-authoring (`doc-coauthoring`), artifact architecture, systems design, and structured workflow orchestration.
 
+The sources and licences of the adapted skills are in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+
 All 1,576 skills conform to the **BerryBrain Skill Standard**: structured YAML frontmatter (`id`, `name`, `category`, `source_repo`, `description`, `priority_tier`, `recommended_max_tokens`, `task_types`, `triggers`, `keywords`) paired with BerryBrain's **Mandatory Epistemic Protocol**.
 
 ## Non-Negotiable Epistemic Rules

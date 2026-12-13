@@ -1,6 +1,6 @@
 services:
   nginx:
-    image: nginx:alpine
+    image: nginx:1.30-alpine
     container_name: berrybrain_nginx
     restart: always
     ports:
@@ -19,7 +19,7 @@ services:
         condition: service_healthy
 
   certbot:
-    image: ${BERRYBRAIN_CERTBOT_IMAGE:-certbot/certbot:latest}
+    image: ${BERRYBRAIN_CERTBOT_IMAGE:-certbot/certbot:v5.11.0}
     container_name: berrybrain_certbot
     profiles: [certificates]
     entrypoint: [certbot]

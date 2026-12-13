@@ -22,6 +22,7 @@ from berrybrain_api.models import (
 )
 from berrybrain_api.security import (
     assert_csrf,
+    assert_login_allowed,
     assert_rate_limit,
     audit_event,
     create_otp,
@@ -376,7 +377,7 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         else normalize_email(identifier)
     )
     with SessionLocal() as session:
-        assert_rate_limit(session, request, settings, "login", email)
+        assert_login_allowed(session, request, settings, email)
         generic_error = HTTPException(
             status_code=401, detail="Invalid username/email or password"
         )
@@ -390,18 +391,12 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         if locked_until and locked_until > datetime.now(UTC):
             record_attempt(session, request, "login", email, False, "locked")
             raise HTTPException(status_code=423, detail="Account temporarily locked")
-        if locked_until:
-            # The lock was served: start a new count, or one typo locks it again.
-            user.failed_login_count = 0
-            user.locked_until = None
         if not verify_password(
             payload.password, user.password_hash, settings.session_secret
         ):
+            # ``locked_until`` also ends open sessions, so only an administrator
+            # sets it. Guessing is stopped per address in assert_login_allowed.
             user.failed_login_count += 1
-            if user.failed_login_count >= 5:
-                user.locked_until = datetime.now(UTC) + timedelta(
-                    minutes=settings.auth_lockout_minutes
-                )
             session.commit()
             record_attempt(session, request, "login", email, False, "bad_password")
             raise generic_error

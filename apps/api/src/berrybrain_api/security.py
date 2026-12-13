@@ -43,6 +43,9 @@ except Exception:  # pragma: no cover - fallback only for unprepared local envs
 
 SESSION_TTL_DAYS = 30
 SENSITIVE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+LOGIN_FAILURES_PER_ADDRESS = 5
+# Distributed guessing: total failures for one account, from every address.
+ACCOUNT_LIMIT_FACTOR = 5
 
 
 def normalize_email(email: str) -> str:
@@ -324,6 +327,60 @@ def assert_rate_limit(
         )
     ).scalar_one()
     if failures >= settings.auth_rate_limit_max_attempts:
+        raise HTTPException(
+            status_code=429, detail="Too many attempts. Try again later."
+        )
+
+
+def assert_login_allowed(
+    session: Session, request: Request, settings: Settings, email: str
+) -> None:
+    """Stop password guessing without letting a stranger lock the owner out.
+
+    An address is limited by its own failures. Failures for the account from any
+    address have a higher limit, which does not apply to an address from which
+    that account has already logged in.
+    """
+    now = datetime.now(UTC)
+    ip = client_ip(request)
+    email_key = normalize_email(email)
+    failed_login = (
+        LoginAttemptRecord.action == "login",
+        LoginAttemptRecord.success.is_(False),
+        LoginAttemptRecord.reason != "blocked",
+    )
+
+    def failures(since: datetime, *conditions: Any) -> int:
+        return session.scalar(
+            select(func.count(LoginAttemptRecord.id)).where(
+                *failed_login, LoginAttemptRecord.created_at >= since, *conditions
+            )
+        )
+
+    window = now - timedelta(seconds=settings.auth_rate_limit_window_seconds)
+    from_here = LoginAttemptRecord.ip_address == ip
+    for_account = LoginAttemptRecord.email == email_key
+    last_success = session.scalar(
+        select(func.max(LoginAttemptRecord.created_at)).where(
+            LoginAttemptRecord.action == "login",
+            LoginAttemptRecord.success.is_(True),
+            from_here,
+            for_account,
+        )
+    )
+    lock_start = now - timedelta(minutes=settings.auth_lockout_minutes)
+    if last_success is not None:
+        lock_start = max(lock_start, last_success.replace(tzinfo=UTC))
+    if (
+        failures(lock_start, from_here, for_account) >= LOGIN_FAILURES_PER_ADDRESS
+        or failures(window, from_here) >= settings.auth_rate_limit_max_attempts
+        or (
+            last_success is None
+            and failures(window, for_account)
+            >= settings.auth_rate_limit_max_attempts * ACCOUNT_LIMIT_FACTOR
+        )
+    ):
+        record_attempt(session, request, "login", email, False, "blocked")
         raise HTTPException(
             status_code=429, detail="Too many attempts. Try again later."
         )

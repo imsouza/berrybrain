@@ -13,13 +13,20 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
+from starlette.responses import Response
 
-from berrybrain_api import security
+from berrybrain_api import security, settings_store
 from berrybrain_api.concept_extraction import _extract_content_concepts
 from berrybrain_api.config import Settings
 from berrybrain_api.database import Base
-from berrybrain_api.models import InsightRecord, NoteRecord, SettingRecord
-from berrybrain_api.routers import insights, monitor
+from berrybrain_api.models import (
+    InsightRecord,
+    LoginAttemptRecord,
+    NoteRecord,
+    SettingRecord,
+    UserRecord,
+)
+from berrybrain_api.routers import auth, insights, monitor
 from berrybrain_api.services import (
     find_similar_chunk_notes,
     find_similar_chunks_by_vector,
@@ -214,45 +221,122 @@ class ProductionEnvironment(unittest.TestCase):
                         self.assertEqual(self.validate(**{name: value}).returncode, 1)
 
 
-class AccountLock(DatabaseCase):
-    def test_one_typo_after_a_served_lock_does_not_lock_again(self):
-        from starlette.responses import Response
+class LoginLimits(DatabaseCase):
+    PASSWORD = "right-Password-123"
 
-        from berrybrain_api.models import UserRecord
-        from berrybrain_api.routers import auth
-
-        settings = Settings(session_secret="x" * 40)
-        user = UserRecord(
+    def setUp(self):
+        super().setUp()
+        self.settings = Settings(session_secret="x" * 40)
+        self.user = UserRecord(
             email="owner@example.test",
-            password_hash=security.hash_password("right-password-123", "x" * 40),
-            failed_login_count=5,
-            locked_until=datetime.now(UTC) - timedelta(minutes=1),
+            password_hash=security.hash_password(self.PASSWORD, "x" * 40),
             email_verified=True,
+            two_factor_enabled=False,
         )
-        self.session.add(user)
+        self.session.add(self.user)
         self.session.commit()
+        for name, value in (
+            ("SessionLocal", self.sessions),
+            ("get_settings", lambda: self.settings),
+        ):
+            change = patch.object(auth, name, value)
+            change.start()
+            self.addCleanup(change.stop)
+
+    def login(self, address, password="wrong", email="owner@example.test"):
+        """Return the HTTP status and, after a login, the response."""
         request = Request(
             {
                 "type": "http",
-                "headers": [],
-                "client": ("192.0.2.1", 1),
                 "method": "POST",
+                "headers": [],
+                "client": (address, 1),
             }
         )
-        with (
-            patch.object(auth, "SessionLocal", self.sessions),
-            patch.object(auth, "get_settings", lambda: settings),
-            self.assertRaises(HTTPException) as failure,
-        ):
+        response = Response()
+        try:
             auth.login(
-                auth.LoginRequest(email=user.email, password="wrong"),
-                request,
-                Response(),
+                auth.LoginRequest(email=email, password=password), request, response
             )
-        self.assertEqual(failure.exception.status_code, 401)
-        self.session.refresh(user)
-        self.assertEqual(user.failed_login_count, 1)
-        self.assertIsNone(user.locked_until)
+        except HTTPException as error:
+            return error.status_code, None
+        return 200, response
+
+    def age_attempts(self, minutes):
+        for attempt in self.session.query(LoginAttemptRecord):
+            attempt.created_at -= timedelta(minutes=minutes)
+        self.session.commit()
+
+    def test_a_stranger_cannot_lock_the_owner_out(self):
+        self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 200)
+        for _ in range(30):
+            self.login("198.51.100.9")
+        self.assertEqual(self.login("198.51.100.9", self.PASSWORD)[0], 429)
+        self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 200)
+        self.assertEqual(self.login("192.0.2.77", self.PASSWORD)[0], 200)
+
+    def test_open_sessions_survive_wrong_passwords(self):
+        _, response = self.login("192.0.2.1", self.PASSWORD)
+        cookies = "; ".join(
+            value.decode().split(";")[0]
+            for name, value in response.raw_headers
+            if name == b"set-cookie"
+        )
+        for _ in range(10):
+            self.login("198.51.100.9")
+            self.login("192.0.2.1")
+        request = Request({"type": "http", "headers": [(b"cookie", cookies.encode())]})
+        self.session.expire_all()
+        self.assertIsNotNone(
+            security.get_session_user(self.session, self.settings, request)
+        )
+
+    def test_five_failures_block_the_address_for_the_lock_period(self):
+        statuses = [self.login("198.51.100.9")[0] for _ in range(7)]
+        self.assertEqual(statuses, [401] * 5 + [429] * 2)
+        self.age_attempts(self.settings.auth_lockout_minutes + 1)
+        self.assertEqual(self.login("198.51.100.9")[0], 401)
+        self.assertEqual(self.login("198.51.100.9", self.PASSWORD)[0], 200)
+
+    def test_a_login_resets_the_count_of_its_address(self):
+        for _ in range(3):
+            for _ in range(2):
+                self.assertEqual(self.login("192.0.2.1")[0], 401)
+            self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 200)
+
+    def test_one_address_cannot_try_many_accounts(self):
+        limit = self.settings.auth_rate_limit_max_attempts
+        statuses = [
+            self.login("198.51.100.9", email=f"user{n}@example.test")[0]
+            for n in range(limit + 1)
+        ]
+        self.assertEqual(statuses, [401] * limit + [429])
+
+    def test_guessing_from_many_addresses_is_limited(self):
+        self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 200)
+        limit = (
+            self.settings.auth_rate_limit_max_attempts * security.ACCOUNT_LIMIT_FACTOR
+        )
+        statuses = [self.login(f"198.51.100.{n}")[0] for n in range(limit + 1)]
+        self.assertEqual(statuses, [401] * limit + [429])
+        self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 200)
+
+    def test_an_administrator_lock_still_applies(self):
+        self.user.locked_until = datetime.now(UTC) + timedelta(days=1)
+        self.session.commit()
+        self.assertEqual(self.login("192.0.2.1", self.PASSWORD)[0], 423)
+
+
+class ProviderKeyEncryption(unittest.TestCase):
+    def test_no_secret_means_no_encryption_key(self):
+        with (
+            patch.object(
+                settings_store, "get_settings", lambda: Settings(session_secret="")
+            ),
+            patch.dict(os.environ, {"BERRYBRAIN_SESSION_SECRET": ""}),
+            self.assertRaisesRegex(RuntimeError, "BERRYBRAIN_SESSION_SECRET"),
+        ):
+            settings_store.encode_setting_value("ai_api_key", "example")
 
 
 if __name__ == "__main__":
