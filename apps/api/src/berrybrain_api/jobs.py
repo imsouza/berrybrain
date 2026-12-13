@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import select, update
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -356,6 +357,15 @@ GRAPH_MUTATION_JOB_TYPES = {
 }
 
 
+def _active_job(session: Session, idempotency_key: str) -> JobRecord | None:
+    return session.scalars(
+        select(JobRecord).where(
+            JobRecord.idempotency_key == idempotency_key,
+            JobRecord.status.in_([PENDING, RUNNING]),
+        )
+    ).first()
+
+
 def create_job(
     session: Session,
     job_type: str,
@@ -376,37 +386,35 @@ def create_job(
             else ""
         )
     )
-    if idempotency_key:
-        existing = (
-            session.execute(
-                select(JobRecord).where(
-                    JobRecord.idempotency_key == idempotency_key,
-                    JobRecord.status.in_([PENDING, RUNNING]),
-                )
+    session.flush()
+    job = None
+    while job is None:
+        if idempotency_key:
+            existing = _active_job(session, idempotency_key)
+            if existing is not None:
+                return existing
+        # Two requests can both find no active job. The unique index on active
+        # jobs then accepts only one insert, and the other finds that job above.
+        job = session.scalars(
+            insert(JobRecord)
+            .values(
+                type=job_type,
+                payload=compact_json(payload),
+                payload_schema_version=payload_schema_version,
+                note_id=note_id,
+                note_path=note_path,
+                content_hash=content_hash,
+                pipeline_run_id=pipeline_run_id,
+                idempotency_key=idempotency_key,
+                status=PENDING,
+                max_attempts=max_attempts,
             )
-            .scalars()
-            .first()
-        )
-        if existing is not None:
-            return existing
-    job = JobRecord(
-        type=job_type,
-        payload=compact_json(payload),
-        payload_schema_version=payload_schema_version,
-        note_id=note_id,
-        note_path=note_path,
-        content_hash=content_hash,
-        pipeline_run_id=pipeline_run_id,
-        idempotency_key=idempotency_key,
-        status=PENDING,
-        max_attempts=max_attempts,
-    )
-    session.add(job)
+            .on_conflict_do_nothing()
+            .returning(JobRecord)
+        ).one_or_none()
     if autocommit:
         session.commit()
         session.refresh(job)
-    else:
-        session.flush()
     return job
 
 

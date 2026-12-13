@@ -17,6 +17,10 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from berrybrain_api.ai_configuration import load_configuration
+from berrybrain_api.artifact_state import (
+    ACCEPTED_QUALITY_STATUSES,
+    FAILED_QUALITY_STATUSES,
+)
 from berrybrain_api.jobs import normalize_utc
 from berrybrain_api.judge_committee import JUDGE_PROMPT_VERSION, load_judge_config
 from berrybrain_api.models import (
@@ -41,6 +45,11 @@ _CONTENT_FIELDS = {
     ),
 }
 _SCAN_LIMIT = 200
+# Any other status is pending. Older versions stored whatever text the model
+# returned as its verdict, and nothing evaluated those artifacts again.
+_EVALUATED_STATUSES = (
+    ACCEPTED_QUALITY_STATUSES | FAILED_QUALITY_STATUSES | {"review", "error"}
+)
 # Evaluations stored before fingerprints existed: the verdict itself touched
 # the artifact a moment after the evaluation row was created.
 _LEGACY_GRACE = timedelta(seconds=5)
@@ -130,7 +139,7 @@ def artifacts_to_judge(
         .where(
             *conditions,
             or_(
-                model.quality_gate_status == "pending",
+                model.quality_gate_status.not_in(_EVALUATED_STATUSES),
                 model.id.not_in(
                     select(judged.artifact_id).where(
                         judged.artifact_type == artifact_type
@@ -165,7 +174,7 @@ def artifacts_to_judge(
         current = fingerprints[artifact.id]
         if (
             latest is not None
-            and artifact.quality_gate_status != "pending"
+            and artifact.quality_gate_status in _EVALUATED_STATUSES
             and (
                 latest.input_fingerprint == current
                 or (
