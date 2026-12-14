@@ -4,6 +4,9 @@ All notable BerryBrain changes are documented here.
 
 ## Unreleased
 
+- Read the AI usage report with an index by date. On a hard disk with many
+  recorded calls, the first report took more than 30 seconds.
+
 ## 1.5.3 - 2026-12-14
 
 ### AI cost

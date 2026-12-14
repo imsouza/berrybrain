@@ -341,6 +341,16 @@ def ensure_sqlite_columns(bind=None) -> None:
                 )
             )
 
+    if "model_invocations" in inspector.get_table_names():
+        with database_engine.begin() as connection:
+            # The usage report reads a few days of a table that keeps every call.
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_model_invocations_started_at "
+                    "ON model_invocations(started_at)"
+                )
+            )
+
     if "automation_logs" in inspector.get_table_names():
         existing_logs = {
             column["name"] for column in inspector.get_columns("automation_logs")

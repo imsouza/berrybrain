@@ -731,7 +731,7 @@ class ModelInvocationRecord(Base):
     correlation_id: Mapped[str] = mapped_column(
         String(128), nullable=False, default="", index=True
     )
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 

@@ -160,18 +160,27 @@ class UsageReportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["total"]["calls"], 1)
         self.assertEqual(report["models"][0]["inputTokens"], 44)
 
-    def test_an_old_database_receives_the_columns(self):
+    def test_an_old_database_receives_the_columns_and_the_index(self):
         with self.engine.begin() as connection:
             for column in ("input_tokens", "output_tokens"):
                 connection.execute(
                     text(f"ALTER TABLE model_invocations DROP COLUMN {column}")
                 )
+            connection.execute(text("DROP INDEX ix_model_invocations_started_at"))
         ensure_sqlite_columns(self.engine)
         columns = {
             column["name"]
             for column in inspect(self.engine).get_columns("model_invocations")
         }
         self.assertLessEqual({"input_tokens", "output_tokens"}, columns)
+        with self.engine.connect() as connection:
+            plan = connection.execute(
+                text(
+                    "EXPLAIN QUERY PLAN SELECT count(*) FROM model_invocations "
+                    "WHERE started_at >= '2026-01-01'"
+                )
+            ).all()
+        self.assertIn("ix_model_invocations_started_at", str(plan))
 
 
 if __name__ == "__main__":
