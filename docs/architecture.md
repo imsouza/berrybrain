@@ -116,6 +116,21 @@ Cloud probes run with bounded parallelism and preserve provider order after capa
 Local Ollama probes are sequential to avoid exhausting a workstation. The probe response is never
 used as knowledge or calibration evidence; it establishes transport and schema compatibility only.
 
+## Model Routing and Usage
+
+Every model call has one ledger row (`model_invocations`) with provider, model, task, status and
+the token counts of the provider response. The worker reports its own calls to the API. Prices are
+owner settings applied when the report is read, so a corrected price also corrects past days.
+
+An optional background slot routes the Judge and the background generation to an Ollama server.
+It has no cloud fallback. Before it claims jobs, the worker checks the server and excludes the job
+types that need it when it is off, so these jobs keep their attempts. Interactive Ask always uses
+the main slot.
+
+Before a Judge call, a rule rejects `shared concept` edges whose only evidence is a repeated
+section title or a word found in at least half of the notes. The evaluation is stored with provider
+`rule`, so it can be told apart from a model verdict.
+
 ## Runtime Contract
 
 System UI, API messages, prompts, generated metadata, and generated answers are English. User input and quoted source excerpts retain their original language. Production runtime contains no seeded or mock records.

@@ -477,6 +477,19 @@ rest of `/api/v1`; they do not expose host or Docker logs.
 - `GET /monitor/stats`: job totals and completions in the last hour are global.
   `jobs.recent_sample_size` identifies the bounded 200-job sample used for type
   breakdowns; model-invocation statistics also describe a recent 200-row sample.
+- `GET /agents/live`: what the worker does now, grouped in eight agents. Each one
+  has `state` (`working`, `waiting`, `paused`, `idle` or `offline`), its running
+  `jobs` (type, note, stage, provider, model, `elapsedSeconds`), `queued`,
+  `completedLastDay` and `failedLastDay`. `paused` means that the jobs wait for
+  an Ollama server that does not answer. It is a snapshot: poll it.
+- `GET /ai/usage?days=30`: calls, failures, tokens and cost per day, task and
+  model, for 1–365 days. Tokens are the ones that the provider reported;
+  `measuredCalls` counts the calls that have them. When `costComplete` is false,
+  `costUsd` is only the known part: some cloud calls have no token count or no
+  price. `unpricedModels` lists the models that need a price.
+- `PUT /ai/prices` with `{"prices": {"model-id": {"input": 0.1, "output": 0.4}}}`:
+  USD per million tokens. It replaces the whole list and needs an owner session.
+- `POST /ai/usage`: only for the worker, which reports its own model calls.
 - `GET /monitor/model-alerts`: current configured-model warnings inferred from
   recent recorded failures, not a live provider-catalog probe. A bounded window
   of 1000 invocations is inspected; a later successful invocation clears the
