@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { appPath, getApiUrl } from "@/contexts/workspace-context";
+import { appPath, appRoute, getApiUrl } from "@/contexts/workspace-context";
 import {
   hasRecentAuthenticatedSession,
   verifyAuthenticatedSession,
@@ -28,10 +28,10 @@ export function useSecureWorkspace(nextRoute: string) {
         const setup = setupResponse.ok ? await setupResponse.json() : null;
         window.location.href = setup?.needsSetup
           ? appPath("/setup")
-          : appPath(`/login?next=${encodeURIComponent(nextRoute)}`);
+          : appPath(`/login?next=${encodeURIComponent(appRoute(nextRoute))}`);
       } catch {
         if (active) {
-          window.location.href = appPath(`/login?next=${encodeURIComponent(nextRoute)}`);
+          window.location.href = appPath(`/login?next=${encodeURIComponent(appRoute(nextRoute))}`);
         }
       }
     }

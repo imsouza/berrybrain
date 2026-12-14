@@ -11,7 +11,7 @@ import {
   Copy,
 } from "lucide-react";
 import { readCsrf } from "@/components/public-site/user-menu";
-import { getApiUrl, appPath } from "@/contexts/workspace-context";
+import { getApiUrl, appPath, appRoute } from "@/contexts/workspace-context";
 
 const GITHUB_URL = "https://github.com/imsouza/berrybrain";
 const APP_VERSION = process.env.NEXT_PUBLIC_BERRYBRAIN_VERSION || packageMetadata.version;
@@ -1105,7 +1105,7 @@ function LandingContent() {
 
 function safeNext(): string {
   const n = new URLSearchParams(window.location.search).get("next");
-  return appPath(n && n.startsWith("/") && !n.startsWith("//") ? n : "/brain");
+  return appPath(n && n.startsWith("/") && !n.startsWith("//") ? appRoute(n) : "/brain");
 }
 
 function validEmail(value: string): boolean {

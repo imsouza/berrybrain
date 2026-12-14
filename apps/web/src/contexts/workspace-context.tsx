@@ -15,6 +15,12 @@ export function appPath(p: string) {
   const basePath = process.env.NEXT_PUBLIC_BERRYBRAIN_BASE_PATH || "";
   return `${basePath}${p}`;
 }
+/** The address without the base path, which `appPath` adds again. */
+export function appRoute(path: string) {
+  const basePath = process.env.NEXT_PUBLIC_BERRYBRAIN_BASE_PATH || "";
+  if (!basePath || (path !== basePath && !path.startsWith(`${basePath}/`))) return path;
+  return path.slice(basePath.length) || "/";
+}
 function encode(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
 function readCsrf(): string {
   if (typeof document === "undefined") return "";
