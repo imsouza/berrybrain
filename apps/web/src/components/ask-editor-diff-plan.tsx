@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { askReferenceHref, verifiedReference, type AskReference } from "./ask-markdown";
+import { askReferenceHref, verifiedReference, type AskReference } from "./ask-references";
 
 export type EditorSelectionContext = {
   text: string;

@@ -6,11 +6,12 @@ import { pollResource } from "@/lib/poll-resource";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Route } from "next";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { GraphCanvas, useGraphData, type GraphCamera, type GraphLayoutMode } from "./graph-view";
 import { formatEvidenceLabel } from "./graph-formatters";
-import { AskMarkdown, askNoteHref, askReferenceHref, type AskReference } from "./ask-markdown";
+import { askNoteHref, askReferenceHref, type AskReference } from "./ask-references";
 import { AskNotePlan } from "./ask-note-plan";
 import { AskEditorDiffPlan, type EditorDiffTarget } from "./ask-editor-diff-plan";
 import { AskDraftRecovery } from "./ask-draft-recovery";
@@ -42,6 +43,11 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
+
+const loadAskMarkdown = () => import("./ask-markdown").then((module) => module.AskMarkdown);
+const AskMarkdown = dynamic(loadAskMarkdown, {
+  loading: () => <p className="text-sm text-muted">Loading answer…</p>,
+});
 
 const EDGE_COLORS: Record<string, string> = {
   references: "#3C8F5A",
@@ -919,6 +925,8 @@ export function GraphScreen({
   async function runInference(questionOverride?: string) {
     const text = (questionOverride ?? query).trim();
     if (!text || apiUrl === "__demo__" || inferenceRunningRef.current || flowExitingRef.current) return;
+    // Ready before the answer is, and never downloaded just to see the graph.
+    void loadAskMarkdown().catch(() => undefined);
     inferenceRunningRef.current = true;
     const requestId = ++inferenceRequestIdRef.current;
     if (questionOverride) setQuery(text);

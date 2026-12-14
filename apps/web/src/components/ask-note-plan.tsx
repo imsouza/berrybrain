@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch, appPath } from "@/contexts/workspace-context";
-import { askReferenceHref, verifiedReference, type AskReference } from "./ask-markdown";
+import { askReferenceHref, verifiedReference, type AskReference } from "./ask-references";
 
 type ActionPlanStep = {
   id: "create_vault" | "create_note";

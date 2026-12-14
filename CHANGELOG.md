@@ -50,6 +50,8 @@ All notable BerryBrain changes are documented here.
 - The "jobs failed" alert counts only the last seven days.
 - Fix colours that ignored the theme, the logo in the dark theme, and keyboard
   focus in the Monitor, Settings and AI setup windows.
+- Download the Markdown and formula reader only when there is an answer to show,
+  not with the graph.
 - On a phone, the workspace navigation is at the bottom of the screen.
 
 ## 1.5.2 - 2026-12-13
