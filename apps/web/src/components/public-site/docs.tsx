@@ -1553,7 +1553,7 @@ function DocsContent() {
             <div className="flex flex-wrap items-center gap-3">
               <span className="bb-landing-eyebrow inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold">
                 <Sparkles className="size-3.5 text-accent" />
-                Documentation · v1.5.0
+                Documentation · v1.5.2
               </span>
               <a
                 href="https://doi.org/10.5281/zenodo.24058185"

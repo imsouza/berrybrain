@@ -4,6 +4,8 @@ All notable BerryBrain changes are documented here.
 
 ## Unreleased
 
+## 1.5.2 - 2026-12-13
+
 ### Notes and links
 
 - Renaming or moving a note also updates its title heading and every
