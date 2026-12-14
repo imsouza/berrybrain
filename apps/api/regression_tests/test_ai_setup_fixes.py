@@ -190,17 +190,17 @@ class AISetupRegressions(unittest.TestCase):
         self.assertEqual(_cloud_status(_ai_config(self.session)), "configured")
 
     def test_worker_records_zen_provenance_even_for_nemotron(self):
-        # Extract this pure helper without importing or starting the async worker.
+        # Extract these pure helpers without importing or starting the async worker.
         worker = (
             Path(__file__).resolve().parents[2] / "worker/src/berrybrain_worker/main.py"
         )
         tree = ast.parse(worker.read_text())
-        helper = next(
+        helpers = [
             node
             for node in tree.body
             if isinstance(node, ast.FunctionDef)
-            and node.name == "effective_generation_provider"
-        )
+            and node.name in {"generation_config", "effective_generation_provider"}
+        ]
         namespace = {
             "_ai_config": {
                 "provider": "cloud",
@@ -210,7 +210,7 @@ class AISetupRegressions(unittest.TestCase):
             }
         }
         exec(
-            compile(ast.Module(body=[helper], type_ignores=[]), str(worker), "exec"),
+            compile(ast.Module(body=helpers, type_ignores=[]), str(worker), "exec"),
             namespace,
         )
         self.assertEqual(namespace["effective_generation_provider"](), "opencode-zen")

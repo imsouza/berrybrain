@@ -60,6 +60,8 @@ from berrybrain_worker.resilience import (
 JobHandler = Callable[[httpx.AsyncClient, WorkerSettings, dict, dict], Awaitable[None]]
 _ai_config: dict = {}  # cached canonical configuration from API
 _last_config_fetch = 0.0
+# A model chosen in Settings must apply to the next jobs, not a minute later.
+CONFIG_MAX_AGE_SECONDS = 10
 _active_job_id: ContextVar[int | None] = ContextVar("active_job_id", default=None)
 _active_job_type: ContextVar[str] = ContextVar("active_job_type", default="")
 _active_learning_guidance: ContextVar[dict | None] = ContextVar(
@@ -205,13 +207,15 @@ async def run_loop(
     paused: set[str] = set()
     while True:
         jobs = []
+        if time.time() - _last_config_fetch > CONFIG_MAX_AGE_SECONDS:
+            await fetch_ai_config(client, settings.api_url)
         waiting = await paused_job_types()
         if waiting != paused:
             paused = waiting
             print(
-                f"Ollama is not reachable; jobs waiting for it: {', '.join(sorted(paused))}"
+                f"The AI is not available; waiting jobs: {', '.join(sorted(paused))}"
                 if paused
-                else "Ollama is reachable again; jobs resumed"
+                else "The AI is available again; jobs resumed"
             )
         for _ in range(concurrent_job_limit(settings, worker_ai_mode())):
             try:
@@ -237,8 +241,6 @@ async def run_loop(
             continue
 
         empty_count = 0
-        if time.time() - _last_config_fetch > 60:
-            await fetch_ai_config(client, settings.api_url)
 
         async def handle(job):
             nonlocal jobs_processed, errors
@@ -629,10 +631,12 @@ def worker_ai_mode() -> str:
 
 
 async def paused_job_types() -> set[str]:
-    """Jobs that wait in the queue while the computer with Ollama is off.
+    """Jobs that wait in the queue until AI setup ends or Ollama is on again.
 
-    Claiming them would use up their attempts for a reason that fixes itself.
+    Claiming them would use up their attempts for a reason that is not in them.
     """
+    if not _ai_config.get("configuration_valid", False):
+        return set(AI_REQUIRED_JOB_TYPES)
     endpoints = {
         job_type: endpoint
         for job_type in MODEL_JOB_TYPES

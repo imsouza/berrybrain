@@ -215,7 +215,7 @@ function stageText(job: AgentJob) {
 
 function quietText(agent: LiveAgent) {
   if (agent.state === "waiting") return "Waits for its turn in the queue.";
-  if (agent.state === "paused") return "Waits for the computer that runs the local AI.";
+  if (agent.state === "paused") return "Waits until the AI is available.";
   return agent.role;
 }
 
