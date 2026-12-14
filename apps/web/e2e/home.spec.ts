@@ -73,8 +73,11 @@ test.describe("Home page", () => {
     await page.goto("/#yours");
     const place = page.getByRole("group", { name: "Where the AI runs" });
     await expect(page.getByText("Ollama, on your computer")).toBeVisible();
-    await place.getByRole("button", { name: "Cloud" }).click();
-    await expect(page.getByText("Tokens and cost on screen")).toBeVisible();
+    // The address opens this screen directly: on a slow computer, its script can arrive after it.
+    await expect(async () => {
+      await place.getByRole("button", { name: "Cloud" }).click();
+      await expect(page.getByText("Tokens and cost on screen")).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     await expect(page.getByText("Markdown files on your disk")).toBeVisible();
   });
 

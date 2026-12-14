@@ -64,6 +64,8 @@ html:has(.bb-story) footer { scroll-snap-align: end; }
   scroll-snap-stop: always;
 }
 .bb-scene > * { min-width: 0; }
+/* The browser does no work for a screen that is far from the window. */
+.bb-scene:not(.bb-scene--welcome) { content-visibility: auto; }
 .bb-scene-title {
   margin: 0;
   font-size: clamp(2.5rem, min(13vw, 8.2svh), 5rem);
