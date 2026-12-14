@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from berrybrain_worker.model_usage import record_response_usage
+
 
 class CloudError(Exception):
     pass
@@ -47,6 +49,7 @@ async def cloud_generate(
             )
             response.raise_for_status()
             data = response.json()
+            record_response_usage(data)
             msg = data["choices"][0]["message"]
             content = msg.get("content") or ""
             reasoning = msg.get("reasoning_content") or ""
@@ -72,25 +75,30 @@ async def cloud_generate_json(
     raw = await cloud_generate(
         api_url, api_key, model, prompt, system, timeout, json_mode=True
     )
-    if not raw or not raw.strip():
-        raise CloudError("Cloud returned empty response")
     try:
-        return json.loads(_clean_json_text(raw))
+        return parse_json_response(raw)
+    except ValueError as exc:
+        raise CloudError(f"Cloud returned {exc}") from exc
+
+
+def parse_json_response(raw: str) -> dict:
+    """Read the JSON object of an answer, also when a model adds text around it."""
+    if not raw or not raw.strip():
+        raise ValueError("empty response")
+    invalid = f"invalid JSON (len={len(raw)}): {raw[:200]}"
+    try:
+        parsed = json.loads(_clean_json_text(raw))
     except json.JSONDecodeError:
         candidate = _extract_balanced_json_object(raw)
         if not candidate:
-            raise CloudError(
-                f"Cloud returned invalid JSON (len={len(raw)}): {raw[:200]}"
-            )
+            raise ValueError(invalid) from None
         try:
             parsed = json.loads(candidate)
         except json.JSONDecodeError:
-            raise CloudError(
-                f"Cloud returned invalid JSON (len={len(raw)}): {raw[:200]}"
-            )
-        if not isinstance(parsed, dict):
-            raise CloudError("Cloud JSON response is not an object")
-        return parsed
+            raise ValueError(invalid) from None
+    if not isinstance(parsed, dict):
+        raise ValueError("JSON that is not an object")
+    return parsed
 
 
 def _clean_json_text(raw: str) -> str:
@@ -159,7 +167,9 @@ async def cloud_generate_embedding(
                 headers={"Authorization": f"Bearer {api_key}"},
             )
             response.raise_for_status()
-            return response.json()["data"][0]["embedding"]
+            data = response.json()
+            record_response_usage(data)
+            return data["data"][0]["embedding"]
     except httpx.TimeoutException:
         raise CloudError(f"Cloud embedding timeout after {timeout}s")
     except httpx.HTTPStatusError as exc:

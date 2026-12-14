@@ -61,7 +61,11 @@ from berrybrain_api.jobs import (
     create_job,
     enqueue_job,
 )
-from berrybrain_api.learning import build_learning_guidance, record_learning_event
+from berrybrain_api.learning import (
+    build_learning_guidance,
+    prompt_guidance,
+    record_learning_event,
+)
 from berrybrain_api.models import (
     GraphEdgeRecord,
     GraphInferenceRecord,
@@ -264,6 +268,7 @@ def get_graph_learning_policy(
     note_id: list[int] | None = Query(None, alias="noteId"),
     note_path: str = Query("", alias="notePath"),
     target_type: str = Query("", alias="targetType"),
+    for_prompt: bool = Query(False, alias="forPrompt"),
 ) -> dict[str, Any]:
     with SessionLocal() as session:
         source_note_ids = [value for value in (note_id or []) if value > 0]
@@ -273,11 +278,12 @@ def get_graph_learning_policy(
             )
             if matching_id:
                 source_note_ids.append(int(matching_id))
-        return build_learning_guidance(
+        guidance = build_learning_guidance(
             session,
             source_note_ids=source_note_ids,
             target_type=target_type or None,
         )
+        return prompt_guidance(guidance) if for_prompt else guidance
 
 
 @router.get("/ontology/export")
@@ -1415,7 +1421,13 @@ async def enrich_graph_node_with_ai(node_id: int, response: Response) -> dict:
         )
 
         try:
-            result = await generate_graph_answer(config, prompt, system)
+            result = await generate_graph_answer(
+                config,
+                prompt,
+                system,
+                session=session,
+                prompt_version="enrich-node-now.v1",
+            )
         except GraphAIUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
@@ -1560,7 +1572,13 @@ async def generate_connection_insight(edge_id: int) -> dict:
         )
 
         try:
-            result = await generate_graph_answer(config, prompt, system)
+            result = await generate_graph_answer(
+                config,
+                prompt,
+                system,
+                session=session,
+                prompt_version="connection-insight.v1",
+            )
         except GraphAIUnavailable as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:

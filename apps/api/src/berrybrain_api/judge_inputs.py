@@ -70,6 +70,23 @@ def judge_policy_key(session: Session) -> str:
     )[:16]
 
 
+def judged_artifact(artifact_type: str, artifact: Any) -> dict[str, str]:
+    """The fields under evaluation, without the empty ones.
+
+    Identifiers, timestamps, confidence factors and the previous verdict are not
+    evidence. The evidence itself is a separate part of the request.
+    """
+    return {
+        "artifactType": artifact_type,
+        **{
+            name: text
+            for name in (*_CONTENT_FIELDS[artifact_type], "ontology_property")
+            if name not in {"evidence", "source_evidence"}
+            and (text := str(getattr(artifact, name, "") or "").strip())
+        },
+    }
+
+
 def evaluation_fingerprints(
     session: Session, artifact_type: str, artifacts: Sequence[Any]
 ) -> dict[int, str]:

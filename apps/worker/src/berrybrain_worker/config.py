@@ -17,7 +17,11 @@ class WorkerSettings(BaseSettings):
     max_consecutive_empty: int = 30
     max_concurrent_jobs: int = 4
     cloud_max_concurrent_jobs: int = 1
+    # Ollama answers one request at a time: more jobs only wait, and time out.
+    local_max_concurrent_jobs: int = 1
     ollama_timeout: int = 120
+    local_ai_timeout: int = 300
+    ollama_num_ctx: int = 8192
     hipporag_url: str = "http://localhost:8000"
     hipporag_service_token: str = ""
 

@@ -141,7 +141,9 @@ class AgentSkillsTest(unittest.TestCase):
 
         captured: dict[str, object] = {}
 
-        async def fake_generate(config, prompt, system, *, timeout=60, max_tokens=1024):
+        async def fake_generate(
+            config, prompt, system, *, timeout=60, max_tokens=1024, **_ledger
+        ):
             captured["system"] = system
             captured["prompt"] = prompt
             captured["max_tokens"] = max_tokens

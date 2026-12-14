@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
+from berrybrain_api.agent_activity import live_agents
 from berrybrain_api.ai_configuration import load_configuration
 from berrybrain_api.ai_gateway import provider_resilience_snapshot
 from berrybrain_api.database import SessionLocal
@@ -39,6 +40,12 @@ def provider_model_alerts() -> dict:
             "alerts": model_availability_alerts(session),
             "source": "observed provider failures",
         }
+
+
+@router.get("/agents/live")
+def live_agents_endpoint() -> dict:
+    with SessionLocal() as session:
+        return live_agents(session)
 
 
 class HeartbeatRequest(BaseModel):

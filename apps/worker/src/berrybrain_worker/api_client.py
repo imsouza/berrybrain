@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from contextlib import suppress
 from urllib.parse import quote
 
@@ -27,8 +28,12 @@ async def assert_api_ready(client: httpx.AsyncClient, api_url: str) -> None:
     raise RuntimeError(f"API not ready at {api_url}: {last_error}")
 
 
-async def claim_next_job(client: httpx.AsyncClient, api_url: str) -> dict | None:
-    response = await client.post(f"{api_url}/api/v1/jobs/claim")
+async def claim_next_job(
+    client: httpx.AsyncClient, api_url: str, paused_types: Collection[str] = ()
+) -> dict | None:
+    response = await client.post(
+        f"{api_url}/api/v1/jobs/claim", params={"exclude": sorted(paused_types)}
+    )
     response.raise_for_status()
     payload = response.json()
     job = payload.get("job")

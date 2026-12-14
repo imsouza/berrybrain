@@ -17,6 +17,22 @@ POSITIVE_ACTIONS = frozenset(
     {"accepted", "confirmed", "corrected", "restored", "upvoted"}
 )
 ANNOTATION_ACTIONS = frozenset({"annotated", "evidence_added"})
+PROMPT_GUIDANCE_CHARACTERS = 3000
+# What a user can correct or write, and how much of it goes to a model.
+_PROMPT_STATE_FIELDS = {
+    "label": 200,
+    "title": 200,
+    "type": 80,
+    "ontology_class": 120,
+    "ontology_property": 120,
+    "path": 200,
+    "reason": 300,
+    "summary": 300,
+    "description": 300,
+    "correction": 1200,
+    "userNotes": 600,
+    "user_notes": 600,
+}
 
 
 def learning_context_key(source_note_ids: list[int]) -> str:
@@ -183,6 +199,53 @@ def build_learning_guidance(
         annotations=annotations,
         events=events,
     )
+
+
+def prompt_guidance(guidance: dict[str, Any]) -> dict[str, Any]:
+    """The part of the guidance that a model needs, within a fixed size.
+
+    A stored signal holds the complete state of a node, generated text included.
+    One of them used to fill most of every request. The model needs what the
+    user decided and the corrected values, newest first.
+    """
+    entries: list[tuple[str, dict[str, Any]]] = []
+    size = 0
+    for group in ("corrections", "negativePatterns", "annotations", "positivePatterns"):
+        for item in guidance.get(group) or []:
+            entry = {
+                "kind": item.get("artifactKind") or item.get("targetType") or "",
+                "key": str(item.get("artifactKey") or item.get("targetKey") or "")[
+                    :200
+                ],
+                "action": item.get("action") or "",
+            }
+            if group in {"corrections", "annotations"}:
+                entry["values"] = _prompt_values(
+                    item.get("replacement") or item.get("after")
+                )
+            size += len(_json_dump(entry))
+            if size > PROMPT_GUIDANCE_CHARACTERS:
+                break
+            entries.append((group, entry))
+        if size > PROMPT_GUIDANCE_CHARACTERS:
+            break
+    if not entries:
+        return {}
+    result: dict[str, Any] = {}
+    for group, entry in entries:
+        result.setdefault(group, []).append(entry)
+    result["instructions"] = guidance.get("instructions") or []
+    return result
+
+
+def _prompt_values(state: Any) -> dict[str, str]:
+    if not isinstance(state, dict):
+        return {}
+    return {
+        name: text[:limit]
+        for name, limit in _PROMPT_STATE_FIELDS.items()
+        if isinstance(value := state.get(name), str) and (text := value.strip())
+    }
 
 
 def _guidance_response(

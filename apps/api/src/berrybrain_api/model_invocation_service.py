@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from berrybrain_api.ai_usage import TokenUsage
 from berrybrain_api.models import ModelInvocationRecord
 from berrybrain_api.redaction import redact_text
 
@@ -64,6 +65,7 @@ def finish_model_invocation(
     output_units: int = 0,
     attempt_count: int = 1,
     error: BaseException | None = None,
+    usage: TokenUsage | None = None,
 ) -> None:
     if handle is None:
         return
@@ -77,6 +79,10 @@ def finish_model_invocation(
             record.output_units = max(0, output_units)
             record.attempt_count = max(1, attempt_count)
             record.completed_at = datetime.now(UTC)
+            if usage is not None:
+                record.input_tokens = usage.input_tokens
+                record.output_tokens = usage.output_tokens
+                record.estimated_cost_usd = usage.cost_usd
             if error is not None:
                 record.error_class = type(error).__name__[:120]
                 record.error_message = _safe_error_message(error)

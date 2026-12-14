@@ -138,6 +138,14 @@ def verify_service_token(session: Session, settings: Settings, raw_token: str) -
     return True
 
 
+def is_service_request(session: Session, settings: Settings, request: Request) -> bool:
+    """The worker and other services, not a person in a browser."""
+    authorization = request.headers.get("authorization", "")
+    return authorization.lower().startswith("bearer ") and verify_service_token(
+        session, settings, authorization[7:].strip()
+    )
+
+
 def issue_service_token(
     session: Session,
     settings: Settings,

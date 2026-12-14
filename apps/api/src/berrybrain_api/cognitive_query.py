@@ -22,12 +22,13 @@ from berrybrain_api.agent_skills import (
 from berrybrain_api.ai_gateway import (
     GraphAIUnavailable,
     generate_graph_answer,
+    generation_timeout,
     get_ai_config,
 )
 from berrybrain_api.artifact_state import accepted_edge_clause, accepted_node_clause
 from berrybrain_api.confidence import active_node_confidence, node_confidence_applicable
 from berrybrain_api.evidence_selection import query_aware_excerpt
-from berrybrain_api.learning import build_learning_guidance
+from berrybrain_api.learning import build_learning_guidance, prompt_guidance
 from berrybrain_api.models import (
     GraphEdgeRecord,
     GraphNodeRecord,
@@ -327,10 +328,12 @@ async def answer_cognitive_query(
             "routes": orchestrated["routes"],
             "semanticState": orchestrated["semanticState"],
             "evidence": prompt_evidence,
-            "learningGuidance": build_learning_guidance(
-                session,
-                source_note_ids=source_note_ids,
-                target_type="ask_answer",
+            "learningGuidance": prompt_guidance(
+                build_learning_guidance(
+                    session,
+                    source_note_ids=source_note_ids,
+                    target_type="ask_answer",
+                )
             ),
             "rules": [
                 "Do not invent facts.",
@@ -375,9 +378,10 @@ async def answer_cognitive_query(
             max_tokens, *(skill.recommended_max_tokens for skill in active_skills)
         )
     started = time.monotonic()
+    answer_seconds = generation_timeout(config, 80)
     try:
         for attempt in range(2):
-            remaining = 80 - int(time.monotonic() - started)
+            remaining = answer_seconds - int(time.monotonic() - started)
             if remaining <= 0:
                 raise TimeoutError
             result = await generate_fn(
@@ -386,6 +390,8 @@ async def answer_cognitive_query(
                 system,
                 timeout=remaining,
                 max_tokens=max_tokens,
+                session=session,
+                prompt_version="ask-answer.v1",
             )
             if _validated_citations(result.get("evidence"), prompt_evidence):
                 break
@@ -405,7 +411,7 @@ async def answer_cognitive_query(
         return _fallback_answer(
             question,
             orchestrated,
-            "The AI provider did not answer within 80 seconds. Try again shortly or choose a faster model.",
+            f"The AI provider did not answer within {answer_seconds} seconds. Try again shortly or choose a faster model.",
             config,
         )
     except GraphAIUnavailable as exc:

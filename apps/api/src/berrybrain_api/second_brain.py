@@ -1288,7 +1288,7 @@ async def infer_from_graph_with_ai(session: Session, question: str) -> dict[str,
         }
     )
     try:
-        ai_result = await generate_graph_answer(config, prompt, system)
+        ai_result = await generate_graph_answer(config, prompt, system, session=session)
     except (GraphAIUnavailable, Exception) as exc:
         return {
             **evidence_base,

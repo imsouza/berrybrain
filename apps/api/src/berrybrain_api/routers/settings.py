@@ -13,7 +13,11 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from berrybrain_api.ai_configuration import configuration_gate, load_configuration
+from berrybrain_api.ai_configuration import (
+    background_route,
+    configuration_gate,
+    load_configuration,
+)
 from berrybrain_api.ai_status import saved_test_status
 from berrybrain_api.config import get_settings as get_app_settings
 from berrybrain_api.database import SessionLocal
@@ -48,9 +52,9 @@ from berrybrain_api.models import (
 from berrybrain_api.security import (
     assert_csrf,
     get_session_user,
+    is_service_request,
     normalize_email,
     require_session_user,
-    verify_service_token,
 )
 from berrybrain_api.settings_registry import validate_public_setting
 from berrybrain_api.settings_store import (
@@ -200,10 +204,7 @@ def _current_ai_key_revision(session) -> str:
 def _caller_state(request: Request) -> str:
     app_settings = get_app_settings()
     with SessionLocal() as session:
-        authorization = request.headers.get("authorization", "")
-        if authorization.lower().startswith("bearer ") and verify_service_token(
-            session, app_settings, authorization[7:].strip()
-        ):
+        if is_service_request(session, app_settings, request):
             return "service"
         result = get_session_user(session, app_settings, request)
         if result is None:
@@ -417,6 +418,8 @@ def get_ai_config(request: Request) -> dict:
                 result[f"{name}_cloud_api_key"] = (
                     "" if hide_secrets else provider_api_key(session, slot.provider_id)
                 )
+        if configuration is not None:
+            result.update(background_route(configuration))
         return result
 
 

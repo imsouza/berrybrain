@@ -110,10 +110,12 @@ class WorkerResilienceTest(unittest.TestCase):
         settings = WorkerSettings(
             max_concurrent_jobs=6,
             cloud_max_concurrent_jobs=1,
+            local_max_concurrent_jobs=2,
         )
 
         self.assertEqual(resilience.concurrent_job_limit(settings, "cloud"), 1)
-        self.assertEqual(resilience.concurrent_job_limit(settings, "local"), 6)
+        self.assertEqual(resilience.concurrent_job_limit(settings, "local"), 2)
+        self.assertEqual(resilience.concurrent_job_limit(settings, "unconfigured"), 6)
 
     def test_retry_after_controls_transient_http_backoff(self) -> None:
         request = httpx.Request("POST", "http://api/judge")

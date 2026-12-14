@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 from datetime import UTC, datetime
 from typing import Literal
@@ -240,6 +241,20 @@ class HippoRagSlot(ModelSlot):
     enabled: bool = True
 
 
+class BackgroundSlot(BaseModel):
+    """An Ollama model for work that nobody waits for.
+
+    Only a local model is accepted: choosing where background work runs must
+    never send the notes to one more cloud provider.
+    """
+
+    provider_id: Literal["ollama"] = "ollama"
+    model_id: str = Field(min_length=1, max_length=200)
+    endpoint_url: str = Field(default="", max_length=500)
+    judge: bool = True
+    generation: bool = True
+
+
 class AIConfiguration(BaseModel):
     schema_version: Literal[2] = AI_CONFIGURATION_SCHEMA_VERSION
     mode: Literal["cloud", "local"]
@@ -248,6 +263,7 @@ class AIConfiguration(BaseModel):
     embedding: ModelSlot
     judge: JudgeSlot
     hipporag: HippoRagSlot
+    background: BackgroundSlot | None = None
     endpoint_url: str = ""
     validated_at: datetime | None = None
     capability_snapshot: dict[str, object] = Field(default_factory=dict)
@@ -308,6 +324,8 @@ def configuration_fingerprint(
         # Preserve fingerprints of saved v2 configurations created before this
         # optional field existed; upgrades must not invalidate their AI gate.
         payload.pop("fallback_main", None)
+    if configuration.background is None:
+        payload.pop("background", None)
     payload["validated_at"] = None
     payload["configuration_fingerprint"] = ""
     payload["key_revision"] = key_revision
@@ -326,7 +344,7 @@ def provider_catalog() -> list[dict[str, object]]:
             "id": provider_id,
             "label": data["label"],
             "mode": data["mode"],
-            "url": data["url"],
+            "url": default_ollama_url() if provider_id == "ollama" else data["url"],
             "capabilities": (
                 ["chat", "structured_output", "health"]
                 if data.get("chat_only")
@@ -459,10 +477,36 @@ def provider_api_key(session: Session, provider_id: str) -> str:
 
 
 def provider_endpoint(configuration: AIConfiguration, provider_id: str) -> str:
-    provider = PROVIDERS[provider_id]
     if provider_id == configuration.main.provider_id and configuration.endpoint_url:
         return configuration.endpoint_url
-    return str(provider["url"])
+    if provider_id == "ollama":
+        return background_endpoint(configuration) or default_ollama_url()
+    return str(PROVIDERS[provider_id]["url"])
+
+
+def default_ollama_url() -> str:
+    """Inside a container, ``localhost`` is not the machine that runs Ollama."""
+    return os.environ.get("BERRYBRAIN_OLLAMA_BASE_URL", "").strip().rstrip("/") or str(
+        PROVIDERS["ollama"]["url"]
+    )
+
+
+def background_endpoint(configuration: AIConfiguration) -> str:
+    background = configuration.background
+    return background.endpoint_url.strip().rstrip("/") if background else ""
+
+
+def background_route(configuration: AIConfiguration) -> dict[str, str]:
+    """Flat values of the background slot for the gateway and the worker."""
+    background = configuration.background
+    if background is None:
+        return {"background_judge": "false", "background_generation": "false"}
+    return {
+        "background_judge": "true" if background.judge else "false",
+        "background_generation": "true" if background.generation else "false",
+        "background_model": background.model_id.strip(),
+        "background_base_url": provider_endpoint(configuration, "ollama"),
+    }
 
 
 def configuration_gate(session: Session) -> dict[str, object]:
