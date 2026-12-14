@@ -26,6 +26,22 @@ test.describe("WCAG 2.2 AA automated gate", () => {
     await expectNoWcagViolations(page);
   });
 
+  for (const theme of ["light", "dark"]) {
+    test(`each landing section is accessible in the ${theme} theme`, async ({ page }) => {
+      test.slow();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript((value) => localStorage.setItem("bb_theme", value), theme);
+      await page.goto("/");
+      const stops = page.getByRole("navigation", { name: "Page sections" }).getByRole("link");
+      for (let index = 0; index < 7; index += 1) {
+        await stops.nth(index).click();
+        await expect(stops.nth(index)).toHaveAttribute("aria-current", "step");
+        await expect(page.locator(".bb-scene").nth(index).locator(".bb-scene-text")).toBeInViewport();
+        await expectNoWcagViolations(page);
+      }
+    });
+  }
+
   test("login page has no detectable WCAG A/AA violations", async ({ page }) => {
     await page.goto("/login");
     await expect(

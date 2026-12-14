@@ -450,21 +450,18 @@ textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
   margin-inline: auto;
 }
 
-.bb-viewport-section {
-  min-height: calc(100vh - 4.5rem);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding-block: clamp(3rem, 6vh, 5rem);
-}
-
-.bb-timeline-spine {
-  background: linear-gradient(
-    180deg,
-    var(--color-accent) 0%,
-    color-mix(in srgb, var(--color-accent) 45%, var(--color-border)) 55%,
-    var(--color-border) 100%
-  );
+/* The berry of the logo, without the name, behind each public page. */
+.bb-page-berry {
+  position: fixed;
+  right: -6vw;
+  bottom: -10vh;
+  z-index: -1;
+  width: min(70vw, 78vh);
+  aspect-ratio: 591 / 617;
+  background: url("../../public/berry-mark.svg") center / contain no-repeat;
+  opacity: 0.07;
+  pointer-events: none;
+  transform: rotate(-10deg);
 }
 
 .bb-brain-view {
@@ -519,10 +516,6 @@ textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
   background: color-mix(in srgb, var(--color-panel) 90%, transparent);
   backdrop-filter: blur(8px);
   box-shadow: none;
-}
-
-.bb-landing-hero {
-  background: var(--color-background);
 }
 
 @keyframes bb-voice-wave {

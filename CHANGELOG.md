@@ -4,6 +4,15 @@ All notable BerryBrain changes are documented here.
 
 ## Unreleased
 
+- Rebuild the landing page as seven screens that tell one story, from the first
+  note to the answer with its sources. Each screen fills the window and has one
+  idea. Dots show the position, and the page moves by itself until the reader
+  scrolls, touches or types; a button starts or stops it. With reduced motion,
+  nothing moves. The animations use the Motion library, and the Inter font of
+  the brand is now part of the page.
+- Show the berry of the logo, translucent, behind the public pages.
+- Open the right page after the login. With a base path such as `/berrybrain`,
+  the path was added twice and the result was "This page could not be found".
 - Read the AI usage report with an index by date. On a hard disk with many
   recorded calls, the first report took more than 30 seconds.
 

@@ -1,4 +1,4 @@
-import { LandingPage } from "@/components/public-site/public-pages";
+import { LandingPage } from "@/components/landing/landing-page";
 
 export default function Welcome() {
   return <LandingPage />;
