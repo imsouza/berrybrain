@@ -32,6 +32,8 @@ export function apiFetch(input: string, init: RequestInit = {}) {
 }
 let _tid = 0;
 
+export type MonitorTab = "agents" | "jobs" | "usage" | "health" | "logs" | "stats";
+
 type Ctx = {
   api: string;
   demo: boolean;
@@ -46,7 +48,7 @@ type Ctx = {
   toasts: Toast[];
   setDraft: (v: string) => void; setViewMode: (v: "edit" | "preview" | "split") => void;
   setSidebarWidth: (w: number) => void; setRightOpen: (v: boolean) => void;
-  setCmdOpen: (v: boolean) => void; setMonitorOpen: (v: boolean) => void; setSettingsOpen: (v: boolean) => void; setGraphOpen: (v: boolean) => void; openAsk: (query?: string) => void; consumeAskRequest: () => void; setGuideOpen: (v: boolean) => void; setNotificationsOpen: (v: boolean) => void;
+  setCmdOpen: (v: boolean) => void; setMonitorOpen: (v: boolean, tab?: MonitorTab) => void; monitorTab: MonitorTab; setSettingsOpen: (v: boolean) => void; setGraphOpen: (v: boolean) => void; openAsk: (query?: string) => void; consumeAskRequest: () => void; setGuideOpen: (v: boolean) => void; setNotificationsOpen: (v: boolean) => void;
   setFocusedFolder: (folder: string | null) => void;
   openNote: (p: string) => Promise<void>; closeNote: () => void; save: () => Promise<void>; download: () => void; renameNote: () => Promise<void>;
   resolveSaveConflict: (strategy: "reload" | "overwrite") => Promise<void>;
@@ -71,7 +73,12 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
   const [autosave, setAutosave] = useState<AutosaveStatus>("saved");
   const [viewMode, setViewMode] = useState<"edit" | "preview" | "split">("edit");
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [monitorOpen, setMonitorOpen] = useState(false);
+  const [monitorOpen, setMonitorVisible] = useState(false);
+  const [monitorTab, setMonitorTab] = useState<MonitorTab>("jobs");
+  const setMonitorOpen = useCallback((open: boolean, tab: MonitorTab = "jobs") => {
+    setMonitorTab(tab);
+    setMonitorVisible(open);
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [askRequested, setAskRequested] = useState(false);
@@ -474,7 +481,7 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
   }, [active, closeNote, cmdOpen, save]);
 
   return (
-    <C.Provider value={{ api, demo, notes, stats, jobs, active, draft, autosave, viewMode, insights, sidebarWidth, rightOpen, graphOpen, askRequested, askQuery, guideOpen, cmdOpen, monitorOpen, settingsOpen, notificationsOpen, focusedFolder, creatingDraft, saveConflict, toasts, setDraft: handleDraft, setViewMode, setSidebarWidth, setRightOpen, setCmdOpen, setMonitorOpen, setSettingsOpen, setGraphOpen, openAsk: (query = "") => { setAskQuery(query.trim()); setAskRequested(true); setGraphOpen(true); }, consumeAskRequest: () => { setAskRequested(false); setAskQuery(""); }, setGuideOpen, setNotificationsOpen, setFocusedFolder, openNote, closeNote, save, resolveSaveConflict, download, renameNote, createDraft, deleteActive, scanVault, loadAll, toast }}>
+    <C.Provider value={{ api, demo, notes, stats, jobs, active, draft, autosave, viewMode, insights, sidebarWidth, rightOpen, graphOpen, askRequested, askQuery, guideOpen, cmdOpen, monitorOpen, monitorTab, settingsOpen, notificationsOpen, focusedFolder, creatingDraft, saveConflict, toasts, setDraft: handleDraft, setViewMode, setSidebarWidth, setRightOpen, setCmdOpen, setMonitorOpen, setSettingsOpen, setGraphOpen, openAsk: (query = "") => { setAskQuery(query.trim()); setAskRequested(true); setGraphOpen(true); }, consumeAskRequest: () => { setAskRequested(false); setAskQuery(""); }, setGuideOpen, setNotificationsOpen, setFocusedFolder, openNote, closeNote, save, resolveSaveConflict, download, renameNote, createDraft, deleteActive, scanVault, loadAll, toast }}>
       {children}
       {creatingDraft && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-background/60 backdrop-blur-sm">

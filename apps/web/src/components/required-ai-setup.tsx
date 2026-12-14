@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, getApiUrl } from "@/contexts/workspace-context";
+import { useDialog } from "@/lib/use-dialog";
 
 type Mode = "cloud" | "local";
 type Provider = {
@@ -12,7 +13,7 @@ type Provider = {
   capabilities?: string[];
 };
 type ModelSlot = "main" | "embedding" | "judge" | "hipporag";
-type ModelPickerSlot = ModelSlot | "fallback_main";
+type ModelPickerSlot = ModelSlot | "fallback_main" | "background";
 type ConfigurationGate = {
   required: boolean;
   valid: boolean;
@@ -26,6 +27,18 @@ type SavedConfiguration = {
   embedding?: { provider_id?: string; model_id?: string };
   judge?: { provider_id?: string; model_id?: string };
   hipporag?: { provider_id?: string; model_id?: string };
+  background?: BackgroundModel | null;
+};
+/** An Ollama model for the work that nobody waits for. */
+type BackgroundModel = {
+  provider_id: "ollama";
+  model_id: string;
+  endpoint_url: string;
+  judge: boolean;
+  generation: boolean;
+};
+const NO_BACKGROUND: BackgroundModel = {
+  provider_id: "ollama", model_id: "", endpoint_url: "", judge: true, generation: true,
 };
 
 const STEPS = [
@@ -72,6 +85,8 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
   const [savedMainLoaded, setSavedMainLoaded] = useState(false);
   const [fallbackProviderId, setFallbackProviderId] = useState("");
   const [fallbackModel, setFallbackModel] = useState("");
+  const [backgroundEnabled, setBackgroundEnabled] = useState(false);
+  const [background, setBackground] = useState<BackgroundModel>(NO_BACKGROUND);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [initializing, setInitializing] = useState(true);
@@ -88,6 +103,9 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
   );
   const activeProvider = providers.find((provider) => provider.id === providerId);
   const primaryDegraded = Boolean((capabilities.slots as Record<string, { degraded?: boolean }> | undefined)?.main?.degraded);
+  const ollama = providers.find((provider) => provider.mode === "local");
+  // In local mode there is one Ollama address, the one of the provider step.
+  const backgroundUrl = mode === "local" ? endpointUrl : background.endpoint_url || ollama?.url || "";
   const required = Boolean(gate.required);
   const open = !demo && (required || forcedOpen);
 
@@ -151,6 +169,8 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
             hipporag: saved.hipporag?.model_id || "",
           });
           setFallbackEnabled(Boolean(saved.fallback_main));
+          setBackgroundEnabled(Boolean(saved.background));
+          if (saved.background) setBackground({ ...NO_BACKGROUND, ...saved.background });
           setSavedMainLoaded(true);
           setFallbackProviderId(saved.fallback_main?.provider_id || nextProviders.find((item: Provider) => item.mode === saved.mode && item.id !== mainProvider.id && item.id !== "custom-cloud")?.id || mainProvider.id);
           setFallbackModel(saved.fallback_main?.model_id || "");
@@ -183,9 +203,9 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
     };
   }, [loadSetup]);
 
-  useEffect(() => {
-    if (open) dialogRef.current?.focus();
-  }, [open]);
+  useDialog(open, dialogRef, () => {
+    if (!required && !busy) setForcedOpen(false);
+  });
 
   useEffect(() => {
     const options = providers.filter((provider) => provider.mode === mode);
@@ -298,6 +318,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
       judge: resolved.judge?.model_id || current.judge,
       hipporag: resolved.hipporag?.model_id || current.hipporag,
     }));
+    if (resolved.background) setBackground({ ...NO_BACKGROUND, ...resolved.background });
   }
 
   async function autoConfigure(saveImmediately = false) {
@@ -349,11 +370,11 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
     }
   }
 
-  async function loadModels(targetProviderId = providerId, slot?: ModelPickerSlot) {
+  async function loadModels(targetProviderId = providerId, slot?: ModelPickerSlot, endpoint = "") {
     const targetProvider = providers.find((provider) => provider.id === targetProviderId);
-    const targetEndpoint = targetProviderId === providerId
+    const targetEndpoint = endpoint.trim() || (targetProviderId === providerId
       ? endpointUrl.trim()
-      : String(targetProvider?.url || "").trim();
+      : String(targetProvider?.url || "").trim());
     if (!targetProviderId || !targetEndpoint) return;
     const cacheKey = slot ? `${targetProviderId}:${slot}` : targetProviderId;
     setBusy(true);
@@ -419,6 +440,9 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
         provider_id: slotProviders.hipporag,
         model_id: slots.hipporag.trim(),
       },
+      background: backgroundEnabled
+        ? { ...background, model_id: background.model_id.trim(), endpoint_url: mode === "local" ? "" : backgroundUrl.trim() }
+        : null,
       capability_snapshot: capabilities,
     };
   }
@@ -509,6 +533,8 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
     if (step === 2) return Boolean(slots.main.trim()) && (!fallbackEnabled || Boolean(
       fallbackProviderId && fallbackModel.trim()
       && (fallbackProviderId !== slotProviders.main || fallbackModel.trim() !== slots.main.trim()),
+    )) && (!backgroundEnabled || Boolean(
+      background.model_id.trim() && (background.judge || background.generation),
     ));
     if (step === 3) return Boolean(slots.embedding.trim());
     if (step === 4) return Boolean(slots.judge.trim());
@@ -522,9 +548,6 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
     <div
       className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm"
       role="presentation"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && required) event.preventDefault();
-      }}
     >
       <section
         ref={dialogRef}
@@ -636,9 +659,12 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
                 <input
                   value={endpointUrl}
                   onChange={(event) => setEndpointUrl(event.target.value)}
-                  readOnly={activeProvider?.id !== "custom-cloud"}
+                  readOnly={activeProvider?.id !== "custom-cloud" && activeProvider?.mode !== "local"}
                   className="w-full rounded-md border border-border bg-background px-3 py-2 read-only:text-muted"
                 />
+                {mode === "local" && <span className="mt-1 block text-xs leading-5 text-muted">
+                  Ollama can run on another computer of your network, for example http://192.168.0.20:11434. A small server such as a Raspberry Pi is too slow for most models.
+                </span>}
               </Field>
               {mode === "cloud" && (
                 <Field label="API key">
@@ -708,7 +734,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
             return (
               <div className="space-y-5">
               <SlotModelPicker
-                label={STEPS[step]}
+                label={slot === "main" ? "Main" : STEPS[step]}
                 slot={slot}
                 mode={mode}
                 providerId={selectedProvider}
@@ -725,7 +751,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
               />
               {step === 2 && <div className="space-y-4 border-t border-border pt-4">
                 <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" checked={fallbackEnabled} onChange={(event) => setFallbackEnabled(event.target.checked)} />
+                  <input type="checkbox" className="mt-1" checked={fallbackEnabled} onChange={(event) => setFallbackEnabled(event.target.checked)} />
                   <span>Use a verified alternate chat model if the main provider is temporarily unavailable.</span>
                 </label>
                 {fallbackEnabled && <SlotModelPicker
@@ -745,6 +771,56 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
                   onChange={setFallbackModel}
                 />}
                 <p className="text-xs text-muted">Fallback stays within the selected local/cloud mode. Cloud content is sent only to the alternate provider you configure and test here; authentication and policy refusals do not trigger a retry.</p>
+                <div className="space-y-4 border-t border-border pt-4">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" checked={backgroundEnabled} onChange={(event) => { setBackgroundEnabled(event.target.checked); setCapabilities({}); }} />
+                    <span>
+                      {mode === "cloud" ? "Use a local Ollama model for background work." : "Use another local model for background work."}
+                      <span className="mt-1 block text-xs leading-5 text-muted">
+                        {mode === "cloud"
+                          ? "The main model still answers Ask. Background work has no cost per call, and it waits in the queue while the computer with Ollama is off."
+                          : "A smaller model can process notes while the main model answers Ask."}
+                      </span>
+                    </span>
+                  </label>
+                  {backgroundEnabled && <>
+                    {mode === "cloud" && <Field label="Ollama address">
+                      <input
+                        value={backgroundUrl}
+                        onChange={(event) => { setBackground((current) => ({ ...current, endpoint_url: event.target.value })); setCapabilities({}); }}
+                        className="w-full rounded-md border border-border bg-background px-3 py-2"
+                      />
+                    </Field>}
+                    <button type="button" className="bb-action px-3 py-2 text-sm disabled:opacity-50" disabled={busy || !ollama || !backgroundUrl.trim()}
+                      onClick={() => void loadModels(ollama?.id, "background", backgroundUrl)}>
+                      {busy ? "Loading models..." : "Load background models"}
+                    </button>
+                    <Field label="Background model">
+                      <input
+                        list="models-background"
+                        value={background.model_id}
+                        placeholder="Select an Ollama chat model"
+                        onChange={(event) => { setBackground((current) => ({ ...current, model_id: event.target.value })); setCapabilities({}); }}
+                        className="w-full rounded-md border border-border bg-background px-3 py-2"
+                      />
+                      <datalist id="models-background">
+                        {(modelsByProvider[`${ollama?.id}:background`] || []).map((model) => <option key={model} value={model} />)}
+                      </datalist>
+                    </Field>
+                    <fieldset className="space-y-2 text-sm">
+                      <legend className="mb-1.5 font-medium">Work for this model</legend>
+                      {([
+                        ["generation", "Concepts, connections and insights"],
+                        ["judge", "Judge (checks the evidence of each result)"],
+                      ] as const).map(([task, label]) => (
+                        <label key={task} className="flex items-start gap-2">
+                          <input type="checkbox" className="mt-1" checked={background[task]} onChange={(event) => { setBackground((current) => ({ ...current, [task]: event.target.checked })); setCapabilities({}); }} />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  </>}
+                </div>
               </div>}
               </div>
             );
@@ -754,6 +830,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
             <div className="space-y-4">
               <Summary mode={mode} providers={slotProviders} slots={slots} />
               {fallbackEnabled && <p className="text-sm text-muted">Alternate chat route: {fallbackProviderId} · {fallbackModel}. It will be used only for eligible primary failures.</p>}
+              {backgroundEnabled && <BackgroundSummary background={background} url={backgroundUrl} />}
               {testProgress > 0 && (
                 <div className="space-y-1.5 rounded-md border border-border bg-background p-3">
                   <div className="flex items-center justify-between text-xs font-medium text-foreground">
@@ -800,6 +877,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
             <div className="space-y-4">
               <Summary mode={mode} providers={slotProviders} slots={slots} />
               {fallbackEnabled && <p className="text-sm text-muted">Alternate chat route: {fallbackProviderId} · {fallbackModel}.</p>}
+              {backgroundEnabled && <BackgroundSummary background={background} url={backgroundUrl} />}
               {testProgress > 0 && (
                 <div className="space-y-1.5 rounded-md border border-success/40 bg-success/10 p-3">
                   <div className="flex items-center justify-between text-xs font-semibold text-success">
@@ -814,7 +892,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
                     aria-valuemax={100}
                     className="h-2 w-full overflow-hidden rounded-full bg-background/60"
                   >
-                    <div className="h-full w-full bg-emerald-600 transition-all duration-300" />
+                    <div className="h-full w-full bg-success transition-all duration-300" />
                   </div>
                 </div>
               )}
@@ -830,7 +908,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
           )}
 
           {error && (
-            <p className="mt-4 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-600">
+            <p className="mt-4 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-foreground" role="alert">
               {error}
             </p>
           )}
@@ -993,6 +1071,11 @@ function Summary({
       <dt className="text-muted">HippoRAG</dt><dd className="break-all">{providers.hipporag} / {slots.hipporag}</dd>
     </dl>
   );
+}
+
+function BackgroundSummary({ background, url }: { background: BackgroundModel; url: string }) {
+  const work = [background.generation && "concepts, connections and insights", background.judge && "Judge"].filter(Boolean).join("; ");
+  return <p className="break-words text-sm text-muted">Background work: {background.model_id} on {url} ({work}).</p>;
 }
 
 function readError(payload: unknown): string {

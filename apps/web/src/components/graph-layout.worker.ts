@@ -1,127 +1,60 @@
-import {
-  forceCollide,
-  forceLink,
-  forceManyBody,
-  forceSimulation,
-  forceX,
-  forceY,
-  type Simulation,
-  type SimulationNodeDatum,
-} from "d3";
+import { GraphPhysics, type PhysicsEdge, type PhysicsNode, type PhysicsOptions } from "@/lib/graph-physics";
 
-interface LayoutNode extends SimulationNodeDatum {
-  id: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-}
-
-type LayoutRequest = {
-  type?: "init";
-  nodes: LayoutNode[];
-  edges: Array<{ source: string; target: string }>;
-  width: number;
-  height: number;
-  iterations?: number;
-};
-
-type LayoutInteraction =
+type LayoutMessage =
+  | ({ type: "init"; nodes: PhysicsNode[]; edges: PhysicsEdge[]; still: boolean } & PhysicsOptions)
   | { type: "drag"; id: string; x: number; y: number }
   | { type: "release"; id: string };
 
-type LayoutMessage = LayoutRequest | LayoutInteraction;
+/** Positions are ``x, y`` pairs in the order of the nodes of the first message. */
+export type LayoutUpdate = { done: boolean; positions: Float32Array };
 
-let simulation: Simulation<LayoutNode, undefined> | null = null;
-let activeNodes: LayoutNode[] = [];
-let nodesById = new Map<string, LayoutNode>();
-let remainingIterations = 0;
-let simulationTimer: ReturnType<typeof setTimeout> | null = null;
+const FRAME_MS = 16;
+let physics: GraphPhysics | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
 
 function publish(done: boolean) {
-  self.postMessage({
-    done,
-    positions: activeNodes.map(({ id, x, y }) => ({ id, x, y })),
+  if (!physics) return;
+  const positions = new Float32Array(physics.nodes.length * 2);
+  physics.nodes.forEach((node, index) => {
+    positions[index * 2] = node.x;
+    positions[index * 2 + 1] = node.y;
   });
+  const update: LayoutUpdate = { done, positions };
+  self.postMessage(update, { transfer: [positions.buffer] });
 }
 
-function runSimulation() {
-  simulationTimer = null;
-  if (!simulation || remainingIterations <= 0) {
+function run() {
+  timer = null;
+  if (!physics) return;
+  physics.advance(2, performance.now() + FRAME_MS);
+  publish(!physics.active);
+  if (physics.active) timer = setTimeout(run, FRAME_MS);
+}
+
+function schedule() {
+  if (timer === null) timer = setTimeout(run, 0);
+}
+
+self.onmessage = ({ data }: MessageEvent<LayoutMessage>) => {
+  if (data.type === "drag") {
+    physics?.drag(data.id, data.x, data.y);
+    schedule();
+    return;
+  }
+  if (data.type === "release") {
+    physics?.release(data.id);
+    schedule();
+    return;
+  }
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+  physics = new GraphPhysics(data.nodes, data.edges, data);
+  if (!data.settled) physics.prepare(data.still ? 800 : 350);
+  if (data.still) {
+    physics.advance(400, performance.now() + 2_000);
     publish(true);
     return;
   }
-  const ticks = Math.min(3, remainingIterations);
-  for (let iteration = 0; iteration < ticks; iteration += 1) simulation.tick();
-  remainingIterations -= ticks;
-  const done = remainingIterations <= 0;
-  // Small and medium graphs animate smoothly. Large projections send fewer
-  // transferable snapshots while the physics still runs entirely off-thread.
-  if (done || activeNodes.length <= 1_000 || remainingIterations % 12 === 0) publish(done);
-  if (!done) simulationTimer = setTimeout(runSimulation, 16);
-}
-
-function scheduleSimulation(iterations: number) {
-  remainingIterations = Math.max(remainingIterations, iterations);
-  if (simulationTimer === null) simulationTimer = setTimeout(runSimulation, 0);
-}
-
-self.onmessage = (event: MessageEvent<LayoutMessage>) => {
-  if (event.data.type === "drag") {
-    const node = nodesById.get(event.data.id);
-    if (!node || !simulation) return;
-    node.fx = event.data.x;
-    node.fy = event.data.y;
-    node.x = event.data.x;
-    node.y = event.data.y;
-    simulation.alpha(Math.max(simulation.alpha(), 0.42));
-    scheduleSimulation(9);
-    return;
-  }
-  if (event.data.type === "release") {
-    const node = nodesById.get(event.data.id);
-    if (!node || !simulation) return;
-    // Keep the user's anchor while connected, unpinned nodes settle.
-    node.fx = node.x;
-    node.fy = node.y;
-    simulation.alpha(Math.max(simulation.alpha(), 0.3));
-    scheduleSimulation(36);
-    return;
-  }
-
-  const { nodes, edges, width, height, iterations = 120 } = event.data;
-  activeNodes = nodes;
-  nodesById = new Map(nodes.map((node) => [node.id, node]));
-  const ids = new Set(nodes.map((node) => node.id));
-  const links = edges
-    .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
-    .map((edge) => ({ source: edge.source, target: edge.target }));
-  simulation = forceSimulation<LayoutNode>(nodes)
-    .stop()
-    .alpha(1)
-    .alphaMin(0.006)
-    .alphaDecay(0.022)
-    .velocityDecay(0.32)
-    .force("charge", forceManyBody<LayoutNode>().strength(-35).distanceMin(8).distanceMax(320))
-    .force(
-      "link",
-      forceLink<LayoutNode, { source: string | LayoutNode; target: string | LayoutNode }>(links)
-        .id((node) => node.id)
-        .distance(46)
-        .strength(0.065),
-    )
-    .force(
-      "collide",
-      forceCollide<LayoutNode>().radius((node) => node.r + 5).strength(0.92).iterations(1),
-    )
-    .force("x", forceX<LayoutNode>(width / 2).strength(0.025))
-    .force("y", forceY<LayoutNode>(height / 2).strength(0.025));
-
-  remainingIterations = 0;
-  if (simulationTimer !== null) clearTimeout(simulationTimer);
-  simulationTimer = null;
-  scheduleSimulation(iterations);
+  publish(!physics.active);
+  if (physics.active) schedule();
 };
-
-export {};

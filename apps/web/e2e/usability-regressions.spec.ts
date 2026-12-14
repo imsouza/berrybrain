@@ -87,7 +87,7 @@ test("Home charts use real counts and operations switch compact views", async ({
   await page.goto("/brain");
   const charts = page.getByTestId("workspace-charts");
   await expect(charts.getByRole("img", { name: "1 of 1 notes assimilated" })).toBeVisible();
-  await expect(charts.getByRole("img", { name: "Notes: 1", exact: true })).toBeVisible();
+  await expect(charts.getByRole("img", { name: "Completed: 100, Failed: 2", exact: true })).toBeVisible();
   await expect(page.getByText("Knowledge operations", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Connections 0", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connections 0", exact: true })).toHaveAttribute("aria-pressed", "true");

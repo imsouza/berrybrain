@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { GraphCanvas, useGraphData, type GraphLayoutMode } from "./graph-view";
+import { GraphCanvas, useGraphData, type GraphCamera, type GraphLayoutMode } from "./graph-view";
 import { formatEvidenceLabel } from "./graph-formatters";
 import { AskMarkdown, askNoteHref, askReferenceHref, type AskReference } from "./ask-markdown";
 import { AskNotePlan } from "./ask-note-plan";
@@ -31,8 +31,11 @@ import {
   LayoutDashboard,
   Lightbulb,
   List,
+  Maximize2,
   MessageSquareText,
+  Minus,
   Network,
+  Plus,
   RefreshCw,
   Settings,
   Sparkles,
@@ -415,6 +418,7 @@ export function GraphScreen({
   const router = useRouter();
   const { data, error, reload } = useGraphData(apiUrl, !askOnly);
   const [zoom, setZoom] = useState(1);
+  const graphCameraRef = useRef<GraphCamera | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showLegend, setShowLegend] = useState(false);
@@ -1165,7 +1169,7 @@ export function GraphScreen({
           {!askOnly && <div className="mr-2 min-w-0">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground"><Network className="size-4 text-accent" />{t("graphTitle")}</h2>
             {graphData && (
-              <div className="text-[10px] text-muted/60">
+              <div className="text-[10px] text-muted-soft">
                 {graphData.nodes.length} {t("nodes")} · {graphData.edges.length} {t("edges")} · {graphData.stats?.orphan_count ?? 0} {t("orphans")}
               </div>
             )}
@@ -1190,7 +1194,7 @@ export function GraphScreen({
           <input
             ref={askInputRef}
             type="text"
-            className="h-9 min-w-0 flex-1 rounded-md border border-border/50 bg-panel px-3 text-sm outline-none placeholder:text-muted/55 focus:border-accent"
+            className="h-9 min-w-0 flex-1 rounded-md border border-border/50 bg-panel px-3 text-sm outline-none placeholder:text-muted-soft focus:border-accent"
             placeholder="Ask your graph about a note, concept, connection, job, or missing context..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -1231,7 +1235,7 @@ export function GraphScreen({
                 <option value="connections">{t("layoutConnections")}</option>
               </select>
             </label>
-            <button className="bb-icon-button" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(1); setSelectedId(null); }} aria-label={t("center")} title={t("center")}><Focus className="size-4" /></button>
+            <button className="bb-icon-button" onClick={() => { setSelectedId(null); graphCameraRef.current?.fit(); }} aria-label={t("center")} title={t("center")}><Focus className="size-4" /></button>
             <div className="relative">
               <button className={`bb-toolbar-menu ${activeFilterCount ? "bb-action--active" : ""}`} onClick={() => { setShowFilters((value) => !value); setShowGraphActions(false); }} aria-expanded={showFilters}><Filter className="size-3.5" /><span>Filters</span>{activeFilterCount > 0 && <span className="bb-count">{activeFilterCount}</span>}<ChevronDown className="size-3" /></button>
               {showFilters && (
@@ -1329,7 +1333,7 @@ export function GraphScreen({
             )}
             {inference.status !== "provider_unavailable" && !!inference.evidence?.length && (
               <div className="mt-2 space-y-1 text-[11px] text-muted">
-                <div className="text-[10px] font-medium uppercase tracking-wide text-muted/70">{t("evidence")}</div>
+                <div className="text-[10px] font-medium uppercase tracking-wide text-muted-soft">{t("evidence")}</div>
                 {inference.evidence.slice(0, 4).map((item, index) => (
                   <div key={index} className="rounded-lg bg-panel/70 px-2 py-1">
                     {formatInferenceEvidence(item)}
@@ -1339,7 +1343,7 @@ export function GraphScreen({
             )}
             <AskReferenceList references={inference.references} />
             {(inference.provider || inference.model) && (
-              <div className="mt-1 text-[10px] text-muted/60">
+              <div className="mt-1 text-[10px] text-muted-soft">
                 {t("ai")}: {inference.provider || "provider"} {inference.model ? `· ${inference.model}` : ""}{inference.fallbackUsed ? " · fallback after primary failure" : ""}
               </div>
             )}
@@ -1405,7 +1409,7 @@ export function GraphScreen({
                   <input
                     ref={askInputRef}
                     type="text"
-                    className="h-14 min-w-0 basis-full rounded-lg border border-border bg-background px-4 text-base text-foreground outline-none placeholder:text-muted/60 focus:border-accent focus:outline focus:outline-3 focus:outline-accent/20 sm:basis-0 sm:flex-1"
+                    className="h-14 min-w-0 basis-full rounded-lg border border-border bg-background px-4 text-base text-foreground outline-none placeholder:text-muted-soft focus:border-accent focus:outline focus:outline-3 focus:outline-accent/20 sm:basis-0 sm:flex-1"
                     placeholder="Ask your graph about its content or structure..."
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
@@ -1566,10 +1570,10 @@ export function GraphScreen({
                 </div>
               ))}
               {graphData && graphData.nodes.length > 0 && isFilterHidden(graphData, { filterType, filterStatus, filterProvider, filterConfidence }) && (
-                <p className="text-xs text-muted/60">{t("filterHidden")}</p>
+                <p className="text-xs text-muted-soft">{t("filterHidden")}</p>
               )}
-              <div className="text-sm font-medium text-muted/60">{t("graphEmpty")}</div>
-              <p className="text-xs text-muted/40">{t("graphEmptyDesc")}</p>
+              <div className="text-sm font-medium text-muted-soft">{t("graphEmpty")}</div>
+              <p className="text-xs text-muted-soft">{t("graphEmptyDesc")}</p>
               {apiUrl === "__demo__" && (
                 <div className="mt-2 flex gap-2">
                   <a href="https://github.com/imsouza/berrybrain" target="_blank" rel="noreferrer" className="bb-action px-3 py-1.5 text-xs font-medium">GitHub</a>
@@ -1605,6 +1609,7 @@ export function GraphScreen({
               pan={pan}
               setPan={setPan}
               layoutMode={layoutMode}
+              cameraRef={graphCameraRef}
             />
           )
           )
@@ -1628,9 +1633,17 @@ export function GraphScreen({
           </div>
         )}
 
-        {viewMode === "visual" && <div className="absolute bottom-4 right-4 z-10 flex flex-col gap-1">
-          <button className="size-8 rounded-lg bg-panel/90 backdrop-blur flex items-center justify-center text-muted hover:text-foreground shadow-sm ring-1 ring-border/30 text-xs" onClick={() => setZoom((z) => Math.min(3, z * 1.3))}>+</button>
-          <button className="size-8 rounded-lg bg-panel/90 backdrop-blur flex items-center justify-center text-muted hover:text-foreground shadow-sm ring-1 ring-border/30 text-xs" onClick={() => setZoom((z) => Math.max(0.2, z / 1.3))}>-</button>
+        {viewMode === "visual" && <div className="absolute bottom-4 right-4 z-10 flex flex-col overflow-hidden rounded-lg border border-border bg-panel" role="group" aria-label="Graph zoom">
+          {([
+            ["Zoom in", Plus, () => graphCameraRef.current?.zoomBy(1.35)],
+            ["Zoom out", Minus, () => graphCameraRef.current?.zoomBy(1 / 1.35)],
+            ["Fit graph to screen", Maximize2, () => graphCameraRef.current?.fit()],
+          ] as const).map(([label, Icon, action]) => (
+            <button key={label} type="button" aria-label={label} title={label} onClick={action}
+              className="grid size-9 place-items-center border-b border-border text-muted transition-colors last:border-b-0 hover:bg-surface hover:text-foreground">
+              <Icon className="size-4" aria-hidden="true" />
+            </button>
+          ))}
         </div>}
 
         {showLegend && (
@@ -1644,7 +1657,7 @@ export function GraphScreen({
               {NODE_LEGEND.map(([type, symbol, label]) => (
                 <div key={type} className="flex items-center gap-2">
                   <span className={`grid size-4 place-items-center text-[13px] ${type === "note" ? "text-accent" : "text-foreground/70"}`}>{symbol}</span>
-                  <span className="text-muted/70">{label}</span>
+                  <span className="text-muted-soft">{label}</span>
                 </div>
               ))}
               <div className="my-2 h-px bg-border/40" />
@@ -1655,18 +1668,18 @@ export function GraphScreen({
                 .map((color) => (
                 <div key={color.colorId} className="flex items-center gap-2">
                   <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: color.lightHex }} />
-                  <span className="min-w-0 truncate text-muted/70" title={`${color.label || color.namespace} · ${color.nodeCount || 0} nodes`}>
+                  <span className="min-w-0 truncate text-muted-soft" title={`${color.label || color.namespace} · ${color.nodeCount || 0} nodes`}>
                     {color.label || color.namespace} · {color.nodeCount || 0}
                   </span>
                 </div>
               ))}
-              <div className="text-muted/60">Halo = selected or highlighted</div>
+              <div className="text-muted-soft">Halo = selected or highlighted</div>
               <div className="my-2 h-px bg-border/40" />
               <div className="mb-1 font-medium text-foreground/80">Arrow = ontology relationship</div>
               {graphEdgeTypes.map((type) => (
                 <div key={type} className="grid grid-cols-[16px_minmax(0,1fr)] items-start gap-2 py-0.5">
                   <span className="inline-block h-0.5 w-4 rounded" style={{ background: edgeColor(type) }} />
-                  <span className="min-w-0 text-muted/70"><strong className="block break-words font-medium text-foreground/75">{type.replaceAll("_", " ")}</strong>{EDGE_ROLES[type] || "Typed ontology relation"}</span>
+                  <span className="min-w-0 text-muted-soft"><strong className="block break-words font-medium text-foreground/75">{type.replaceAll("_", " ")}</strong>{EDGE_ROLES[type] || "Typed ontology relation"}</span>
                 </div>
               ))}
             </div>

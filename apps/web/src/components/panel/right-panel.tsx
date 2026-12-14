@@ -2,6 +2,7 @@
 
 import { useWorkspace, apiFetch } from "@/contexts/workspace-context";
 import { useEffect, useState } from "react";
+import { jobLabel } from "@/lib/job-labels";
 
 type Step = { type: string; label: string; status: string; error: string | null; attempts: number; id: number | null };
 type NoteConnection = {
@@ -47,10 +48,10 @@ export function RightPanel() {
   }, [w.active?.path, w.api, w.demo]);
 
   const statusIcon = (s: string) => {
-    if (s === "completed") return <span className="size-1.5 rounded-full bg-emerald-400 shrink-0" />;
-    if (s === "running") return <span className="size-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />;
-    if (s === "failed") return <span className="size-1.5 rounded-full bg-red-400 shrink-0" />;
-    return <span className="size-1.5 rounded-full bg-zinc-300 shrink-0" />;
+    if (s === "completed") return <span className="size-1.5 rounded-full bg-success shrink-0" />;
+    if (s === "running") return <span className="size-1.5 rounded-full bg-warning animate-pulse shrink-0" />;
+    if (s === "failed") return <span className="size-1.5 rounded-full bg-danger shrink-0" />;
+    return <span className="size-1.5 rounded-full bg-muted-faint shrink-0" />;
   };
 
   const updateConnection = async (id: number, action: "confirm" | "ignore") => {
@@ -111,14 +112,14 @@ export function RightPanel() {
                   <div className="h-1.5 flex-1 rounded-full bg-border/50 overflow-hidden">
                     <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${stepInfo.total ? (stepInfo.completed / stepInfo.total) * 100 : 0}%` }} />
                   </div>
-                  <span className="text-[10px] tabular-nums text-muted/50">{stepInfo.completed}/{stepInfo.total}</span>
+                  <span className="text-[10px] tabular-nums text-muted-soft">{stepInfo.completed}/{stepInfo.total}</span>
                 </div>
                 <div className="space-y-1">
                   {steps.slice(0, 6).map(s => (
                     <div key={s.type} className="flex items-center gap-2 text-[11px]">
                       {statusIcon(s.status)}
-                      <span className={s.status === "running" ? "text-foreground font-medium" : s.status === "failed" ? "text-red-400" : "text-muted/60"}>{s.label}</span>
-                      {s.error && <span className="text-[10px] text-red-400/70 truncate ml-auto max-w-[120px]" title={s.error}>{s.error.slice(0, 25)}</span>}
+                      <span className={s.status === "running" ? "text-foreground font-medium" : s.status === "failed" ? "text-danger" : "text-muted-soft"}>{s.label}</span>
+                      {s.error && <span className="text-[10px] text-danger truncate ml-auto max-w-[120px]" title={s.error}>{s.error.slice(0, 25)}</span>}
                     </div>
                   ))}
                 </div>
@@ -145,20 +146,20 @@ export function RightPanel() {
                         <button className="truncate text-left text-[11px] font-medium text-foreground hover:text-accent" onClick={() => other?.path && w.openNote(other.path)}>
                           {other?.title || "Connection"}
                         </button>
-                        <span className="ml-auto text-[10px] text-muted/50">{formatConfidence(c.confidence, c.confidenceInterval?.method)}</span>
+                        <span className="ml-auto text-[10px] text-muted-soft">{formatConfidence(c.confidence, c.confidenceInterval?.method)}</span>
                       </div>
-                      <p className="line-clamp-3 text-[10px] text-muted/70">{c.reason || "Connection has no explanation."}</p>
-                      {!!c.evidence?.length && <p className="mt-1 truncate text-[10px] text-muted/45">Evidence: {c.evidence.slice(0, 2).map(formatEvidenceLabel).join(" · ")}</p>}
+                      <p className="line-clamp-3 text-[10px] text-muted-soft">{c.reason || "Connection has no explanation."}</p>
+                      {!!c.evidence?.length && <p className="mt-1 truncate text-[10px] text-muted-soft">Evidence: {c.evidence.slice(0, 2).map(formatEvidenceLabel).join(" · ")}</p>}
                       <div className="mt-1.5 flex items-center gap-1">
-                        <span className="rounded-full bg-panel px-1.5 py-0.5 text-[9px] text-muted/60">{c.connection_type}</span>
-                        <span className="rounded-full bg-panel px-1.5 py-0.5 text-[9px] text-muted/60">{c.status || "suggested"}</span>
+                        <span className="rounded-full bg-panel px-1.5 py-0.5 text-[9px] text-muted-soft">{c.connection_type}</span>
+                        <span className="rounded-full bg-panel px-1.5 py-0.5 text-[9px] text-muted-soft">{c.status || "suggested"}</span>
                         {c.status !== "confirmed" && <button className="ml-auto text-[10px] text-accent" onClick={() => updateConnection(c.id, "confirm")}>Confirm</button>}
-                        {c.status !== "ignored" && <button className="text-[10px] text-muted/60" onClick={() => updateConnection(c.id, "ignore")}>Ignore</button>}
+                        {c.status !== "ignored" && <button className="text-[10px] text-muted-soft" onClick={() => updateConnection(c.id, "ignore")}>Ignore</button>}
                       </div>
                     </div>
                   );
                 })}
-                {connections.length === 0 && <p className="text-[11px] text-muted/50">No real connections found for this note.</p>}
+                {connections.length === 0 && <p className="text-[11px] text-muted-soft">No real connections found for this note.</p>}
               </div>
             </Section>
 
@@ -166,7 +167,7 @@ export function RightPanel() {
               <div className="flex flex-wrap gap-1.5">
                 <button className="bb-action px-2.5 py-1.5 text-[10px]" onClick={reprocessNote}>Reprocess</button>
                 <button className="bb-action px-2.5 py-1.5 text-[10px]" onClick={expandGraph}>Expand graph</button>
-                <button className="bb-action px-2.5 py-1.5 text-[10px] text-amber-600" onClick={() => w.setGraphOpen(true)}>View in graph</button>
+                <button className="bb-action px-2.5 py-1.5 text-[10px] text-foreground" onClick={() => w.setGraphOpen(true)}>View in graph</button>
               </div>
             </Section>
 
@@ -176,14 +177,14 @@ export function RightPanel() {
                   <div key={i.id} className="rounded-xl bg-surface p-2">
                     <div className="mb-1 flex items-center gap-2">
                       <span className="text-[10px] font-medium text-accent">{i.type}</span>
-                      <span className="ml-auto text-[10px] text-muted/50">{i.status || "suggested"}</span>
+                      <span className="ml-auto text-[10px] text-muted-soft">{i.status || "suggested"}</span>
                     </div>
                     <div className="text-[11px] font-medium text-foreground">{i.title}</div>
-                    <p className="mt-0.5 line-clamp-3 text-[10px] text-muted/70">{i.description}</p>
-                    {i.suggested_action && <p className="mt-1 text-[10px] text-muted/55">Action: {i.suggested_action}</p>}
+                    <p className="mt-0.5 line-clamp-3 text-[10px] text-muted-soft">{i.description}</p>
+                    {i.suggested_action && <p className="mt-1 text-[10px] text-muted-soft">Action: {i.suggested_action}</p>}
                   </div>
                 ))}
-                {relatedInsights.length === 0 && <p className="text-[11px] text-muted/50">No related insight saved yet.</p>}
+                {relatedInsights.length === 0 && <p className="text-[11px] text-muted-soft">No related insight saved yet.</p>}
               </div>
             </Section>
 
@@ -194,7 +195,7 @@ export function RightPanel() {
                   {j.type} · {j.status}
                 </div>
               ))}
-              {!w.jobs.some(j => j.payload?.note_path === w.active?.path) && <p className="text-[11px] text-muted/50">No jobs.</p>}
+              {!w.jobs.some(j => j.payload?.note_path === w.active?.path) && <p className="text-[11px] text-muted-soft">No jobs.</p>}
             </Section>
           </>
         ) : (
@@ -202,13 +203,13 @@ export function RightPanel() {
             <Section title="Processing now">
               {w.jobs.filter(j => j.status === "running").slice(0, 3).map(j => (
                 <div key={j.id} className="flex items-center gap-2 text-[11px]">
-                  <span className="size-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                  <span className="truncate text-foreground/70">{j.type}</span>
-                  <span className="text-muted/40 ml-auto text-[10px]">{j.payload?.note_path?.split("/").pop()}</span>
+                  <span className="size-1.5 rounded-full bg-warning animate-pulse shrink-0" />
+                  <span className="truncate text-foreground">{jobLabel(j.type)}</span>
+                  <span className="text-muted-soft ml-auto text-[10px]">{j.payload?.note_path?.split("/").pop()}</span>
                 </div>
               ))}
               {!w.jobs.some(j => j.status === "running") && (
-                <p className="text-[11px] text-muted/50">{w.jobs.filter(j => j.status === "pending").length ? `${w.jobs.filter(j => j.status === "pending").length} pending` : "Up to date"}</p>
+                <p className="text-[11px] text-muted-soft">{w.jobs.filter(j => j.status === "pending").length ? `${w.jobs.filter(j => j.status === "pending").length} pending` : "Up to date"}</p>
               )}
             </Section>
 
@@ -227,7 +228,7 @@ export function RightPanel() {
                   <span className="truncate">{j.type}</span>
                 </div>
               ))}
-              {w.jobs.length === 0 && <p className="text-[11px] text-muted/50">No jobs.</p>}
+              {w.jobs.length === 0 && <p className="text-[11px] text-muted-soft">No jobs.</p>}
             </Section>
           </>
         )}
@@ -237,15 +238,15 @@ export function RightPanel() {
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <div><div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted/40">{title}</div>{children}</div>;
+  return <div><div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-soft">{title}</div>{children}</div>;
 }
 
 function Stat({ label, val }: { label: string; val: number }) {
-  return <div className="rounded-xl bg-surface px-3 py-2 text-center"><div className="text-lg font-semibold tabular-nums">{val}</div><div className="text-[10px] text-muted/50">{label}</div></div>;
+  return <div className="rounded-xl bg-surface px-3 py-2 text-center"><div className="text-lg font-semibold tabular-nums">{val}</div><div className="text-[10px] text-muted-soft">{label}</div></div>;
 }
 
 function Row({ k, v }: { k: string; v: string | number }) {
-  return <div className="flex justify-between"><span className="text-muted/50">{k}</span><span className="tabular-nums">{v}</span></div>;
+  return <div className="flex justify-between"><span className="text-muted-soft">{k}</span><span className="tabular-nums">{v}</span></div>;
 }
 
 function formatConfidence(value?: number | null, method?: string) {
