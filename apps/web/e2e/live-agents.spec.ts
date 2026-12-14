@@ -79,7 +79,7 @@ test("agents show the real job as a sprite and as text", async ({ page }) => {
   await expect(connector.getByRole("button", { name: "Test note" })).toBeVisible();
   await expect(connector.locator("svg")).toHaveAttribute("data-state", "working");
   await expect(connector.locator("svg")).toHaveAttribute("aria-hidden", "true");
-  await expect(agents.getByRole("listitem").filter({ hasText: "Judge" })).toContainText("Waits for the computer that runs the local AI.");
+  await expect(agents.getByRole("listitem").filter({ hasText: "Judge" })).toContainText("Waits until the AI is available.");
 });
 
 test("an agent celebrates only a job that really ended", async ({ page }) => {
@@ -101,7 +101,7 @@ test("sprites stand still for people who ask for less motion", async ({ page }) 
 test("AI usage shows tokens and accepts the price of a model", async ({ page }) => {
   const { prices } = await openHome(page);
   await expect(page.getByTestId("workspace-charts")).toContainText("100K tokens");
-  await page.getByRole("button", { name: "Details" }).click();
+  await page.getByTestId("workspace-charts").getByRole("button", { name: "Details" }).click();
   const monitor = page.getByRole("dialog", { name: "Monitor" });
   await expect(monitor.getByText("some models have no price")).toBeVisible();
   await expect(monitor.getByRole("region", { name: "Use by task" })).toContainText("Judge");

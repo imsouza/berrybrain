@@ -285,6 +285,7 @@ test.describe("Authenticated workspace quality", () => {
       endpoint_url?: string;
       main?: { model_id?: string };
       judge?: { model_id?: string };
+      background?: { model_id?: string; endpoint_url?: string; judge?: boolean; generation?: boolean } | null;
     } = {};
     let configured = false;
     await page.route("**/api/v1/bootstrap", (route) => route.fulfill({
@@ -317,6 +318,15 @@ test.describe("Authenticated workspace quality", () => {
         body: JSON.stringify({
           models: [{ id: "nvidia/e2e-model-a" }, { id: "nvidia/e2e-model-b" }],
         }),
+      });
+    });
+    await page.route("**/api/v1/ai/providers/ollama/models", async (route) => {
+      const payload = route.request().postDataJSON() as { endpoint_url?: string };
+      expect(payload.endpoint_url).toBe("http://192.168.0.20:11434");
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ models: [{ id: "qwen3:4b" }] }),
       });
     });
     await page.route("**/api/v1/ai/configuration/validate", (route) => route.fulfill({
@@ -385,10 +395,17 @@ test.describe("Authenticated workspace quality", () => {
     await page.getByRole("button", { name: "Load models" }).click();
     await expect(page.getByText("2 models available.")).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
-    for (const label of ["Main model", "Embeddings", "Judge", "HippoRAG"]) {
+    for (const label of ["Main", "Embeddings", "Judge", "HippoRAG"]) {
       await page
         .getByRole("combobox", { name: `${label} model`, exact: true })
         .fill("nvidia/e2e-model-a");
+      if (label === "Main") {
+        await page.getByRole("checkbox", { name: /local Ollama model for background work/ }).check();
+        await page.getByRole("textbox", { name: "Ollama address" }).fill("http://192.168.0.20:11434");
+        await page.getByRole("button", { name: "Load background models" }).click();
+        await page.getByRole("combobox", { name: "Background model", exact: true }).fill("qwen3:4b");
+        await page.getByRole("checkbox", { name: /Judge/ }).uncheck();
+      }
       await page.getByRole("button", { name: "Continue" }).click();
     }
     await page.getByRole("button", { name: "Run compatibility tests" }).click();
@@ -398,6 +415,12 @@ test.describe("Authenticated workspace quality", () => {
     expect(savedConfiguration.endpoint_url).toBe("https://integrate.api.nvidia.com/v1");
     expect(savedConfiguration.main?.model_id).toBe("nvidia/e2e-model-a");
     expect(savedConfiguration.judge?.model_id).toBe("nvidia/e2e-model-a");
+    expect(savedConfiguration.background).toMatchObject({
+      model_id: "qwen3:4b",
+      endpoint_url: "http://192.168.0.20:11434",
+      judge: false,
+      generation: true,
+    });
   });
 
   test("fails closed when setup metadata is unavailable and recovers with retry", async ({

@@ -1127,7 +1127,8 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(page.getByRole("button", { name: /Back to graph/i })).toBeVisible();
     const navigation = page.getByRole("complementary", { name: "Navigation" });
     await expect(navigation).toBeVisible();
-    await expect(navigation.getByAltText("BerryBrain")).toBeVisible();
+    // One logo for each theme; only one of them is displayed.
+    await expect(navigation.getByAltText("BerryBrain").filter({ visible: true })).toHaveCount(1);
     const visibleText = await page.locator("body").innerText();
     for (const internalKey of [
       "layoutBrain",
