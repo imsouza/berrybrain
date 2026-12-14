@@ -45,6 +45,10 @@ def concurrent_job_limit(settings: WorkerSettings, provider: str) -> int:
     return max(1, min(16, configured))
 
 
+class IncompleteAnswerError(Exception):
+    """The model answered without the fields that the job needs; the next try may have them."""
+
+
 def is_permanent_job_error(exc: Exception) -> bool:
     if isinstance(
         exc, asyncio.TimeoutError | httpx.TimeoutException | httpx.ConnectError
@@ -166,7 +170,7 @@ def format_job_failure(job_type: str, exc: Exception, permanent: bool = False) -
                 f"{step.capitalize()} is paused by the provider circuit breaker after repeated failures. "
                 "Wait for bounded recovery or review the provider in Settings."
             )
-        if "invalid json" in lowered or "json response is not an object" in lowered:
+        if "invalid json" in lowered or "not an object" in lowered:
             return (
                 f"{step.capitalize()} received an invalid AI response. Retry with the "
                 "same model or choose another provider/model in Settings."
@@ -189,6 +193,11 @@ def format_job_failure(job_type: str, exc: Exception, permanent: bool = False) -
         return (
             f"{step.capitalize()} could not complete with the configured AI provider. "
             "Check Settings and retry from Monitor."
+        )
+    if isinstance(exc, IncompleteAnswerError):
+        return (
+            f"{step.capitalize()} received an incomplete AI response. Retry from Monitor "
+            "or choose a larger model in Settings."
         )
     if "provider circuit open" in lowered:
         return (

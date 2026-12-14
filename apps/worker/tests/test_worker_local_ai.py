@@ -203,6 +203,37 @@ class BackgroundWorkTest(unittest.IsolatedAsyncioTestCase):
             await claim_next_job(client, "http://api")
         self.assertEqual(seen, [["A", "B"], []])
 
+    async def test_an_incomplete_answer_is_tried_again(self):
+        self.configure()
+        self.client.get.return_value = httpx.Response(
+            200,
+            json={"sourceFingerprint": "a", "label": "Graph"},
+            request=httpx.Request("GET", "http://api"),
+        )
+        answer = AsyncMock(return_value={"meaning_in_context": "only one field"})
+        with (
+            patch.object(main, "ollama_call", answer),
+            self.assertRaises(resilience.IncompleteAnswerError) as failed,
+        ):
+            await main.process_enrich_graph_node(
+                self.client, self.settings, {"id": 1}, {"node_id": 2}
+            )
+        self.assertFalse(resilience.is_permanent_job_error(failed.exception))
+        message = resilience.format_job_failure("ENRICH_GRAPH_NODE", failed.exception)
+        self.assertIn("incomplete AI response", message)
+        self.assertNotIn("source note", message)
+
+    def test_names_of_the_prompt_example_are_dropped(self):
+        result = main.without_prompt_examples(
+            {
+                "entities": [{"name": "Entity name"}, {"name": "Docker"}],
+                "context": {"domain": "x"},
+                "confidence": 0.8,
+            }
+        )
+        self.assertEqual(result["entities"], [{"name": "Docker"}])
+        self.assertEqual(result["context"], {"domain": "x"})
+
     def test_a_local_timeout_is_not_tried_again(self):
         self.assertTrue(
             resilience.is_local_model_timeout(OllamaError("Ollama timeout after 300s"))

@@ -95,6 +95,27 @@ class CognitiveQueryResilienceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(generate.await_args.kwargs["timeout"], 80)
         self.assertEqual(generate.await_args.kwargs["max_tokens"], 1024)
 
+    async def test_an_uncited_answer_is_not_reported_as_no_answer(self) -> None:
+        generate = AsyncMock(
+            side_effect=[{"answer": "Uncited text.", "evidence": []}, TimeoutError()]
+        )
+        with (
+            patch(
+                "berrybrain_api.cognitive_layer.get_ai_config",
+                return_value={"provider": "local"},
+            ),
+            patch(
+                "berrybrain_api.cognitive_layer.orchestrate_retrieval",
+                side_effect=lambda *_: _retrieval(),
+            ),
+            patch("berrybrain_api.cognitive_layer.generate_graph_answer", generate),
+        ):
+            result = await answer_cognitive_query(self.session, "How do they connect?")
+
+        self.assertEqual(result["status"], "insufficient_evidence")
+        self.assertNotIn("Uncited text", result["answer"])
+        self.assertIn("without verifiable citations", result["reason"])
+
     @patch(
         "berrybrain_api.cognitive_layer.get_ai_config",
         return_value={"provider": "cloud"},

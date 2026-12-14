@@ -133,8 +133,8 @@ _AGENT_BY_TYPE = {
     job_type: agent.id for agent in AGENTS for job_type in agent.job_types
 }
 
-# The Worker says with each claim which jobs it leaves in the queue while the
-# computer with Ollama is off. Only the last report matters, so memory is enough.
+# The Worker says with each claim which jobs it leaves in the queue, while the
+# Ollama server is off or AI setup is open. Only the last report matters.
 _paused_types: frozenset[str] = frozenset()
 _paused_reported_at = 0.0
 

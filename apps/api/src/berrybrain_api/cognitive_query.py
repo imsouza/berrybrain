@@ -408,6 +408,14 @@ async def answer_cognitive_query(
                 }
                 prompt = json.dumps(retry_prompt, ensure_ascii=False)
     except TimeoutError:
+        if attempt:
+            return _unsupported_answer(
+                question,
+                orchestrated,
+                "The model answered without verifiable citations, and there was no "
+                "time for a second attempt. Small local models often do this: choose "
+                "a larger one.",
+            )
         return _fallback_answer(
             question,
             orchestrated,
