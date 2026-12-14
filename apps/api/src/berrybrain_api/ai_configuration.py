@@ -5,7 +5,7 @@ import json
 import os
 import secrets
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, model_validator
@@ -19,7 +19,7 @@ AI_CONFIGURATION_KEY = "ai_configuration_v2"
 AI_PROVIDER_CREDENTIALS_KEY = "ai_provider_credentials_v1"
 AI_CONFIGURATION_SCHEMA_VERSION: Literal[2] = 2
 
-PROVIDERS = {
+PROVIDERS: dict[str, dict[str, Any]] = {
     "nvidia-nim": {
         "label": "NVIDIA NIM",
         "mode": "cloud",
