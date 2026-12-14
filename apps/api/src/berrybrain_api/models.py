@@ -720,6 +720,9 @@ class ModelInvocationRecord(Base):
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     input_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     output_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Characters above; billed tokens here. NULL: the provider reported none.
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     estimated_cost_usd: Mapped[float] = mapped_column(
         Float, nullable=False, default=0.0
     )

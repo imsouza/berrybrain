@@ -2,7 +2,7 @@
 
 import { acknowledgeManualInsight, pendingManualInsights } from "@/lib/manual-insight-highlight";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, type RefObject } from "react";
 import {
   select,
   zoom as d3Zoom,
@@ -11,6 +11,9 @@ import {
   type SimulationNodeDatum,
   type ZoomBehavior,
 } from "d3";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { COLLISION_PADDING, VELOCITY_DECAY, type PhysicsEdge, type PhysicsNode } from "@/lib/graph-physics";
+import type { LayoutUpdate } from "./graph-layout.worker";
 
 type GNode = {
   id: string;
@@ -256,28 +259,127 @@ export function readableNodeTextColor(fill: string, preferred: string) {
   ), candidates[0] || "#1D1B18");
 }
 
-function drawNetworkNodeLabel(
+type GraphTheme = { dark: boolean; background: string; foreground: string };
+
+function readGraphTheme(): GraphTheme {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  return {
+    dark: root.getAttribute("data-theme") === "dark",
+    background: style.getPropertyValue("--color-background").trim() || "#FAF8F5",
+    foreground: style.getPropertyValue("--color-foreground").trim() || "#1D1B18",
+  };
+}
+
+type LabelBox = { left: number; right: number; top: number; bottom: number };
+
+const LABEL_HEIGHT = 15;
+
+/**
+ * Write one label in screen pixels, under its node or beside it.
+ * Returns false when there is no free place: a hidden label is better than one
+ * that covers another label or a node.
+ */
+function drawNodeLabel(
   ctx: CanvasRenderingContext2D,
-  node: GNode,
+  label: string,
   x: number,
   y: number,
-  r: number,
-  emphasized: boolean,
-) {
-  const rawLabel = shortNodeLabel(node.label || node.title || "");
-  if (!rawLabel) return;
-  const label = rawLabel.length > 44 ? `${rawLabel.slice(0, 41).trimEnd()}...` : rawLabel;
-  ctx.save();
-  ctx.font = `${emphasized ? 650 : 550} ${emphasized ? 10.5 : 9.5}px Inter, system-ui, sans-serif`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = "rgba(255,255,255,0.92)";
-  ctx.strokeText(label, x + r + 4, y, 220);
-  ctx.fillStyle = "#292620";
-  ctx.fillText(label, x + r + 4, y, 220);
-  ctx.restore();
+  radius: number,
+  taken: LabelBox[],
+  covers: (box: LabelBox) => boolean,
+  theme: GraphTheme,
+  { strong, required }: { strong: boolean; required: boolean },
+): boolean {
+  ctx.font = `${strong ? 600 : 500} ${strong ? 12 : 11}px Inter, system-ui, sans-serif`;
+  const width = ctx.measureText(label).width;
+  const places: Array<[number, number]> = [
+    [x - width / 2, y + radius + 5],
+    [x + radius + 6, y - LABEL_HEIGHT / 2],
+    [x - radius - 6 - width, y - LABEL_HEIGHT / 2],
+    [x - width / 2, y - radius - 5 - LABEL_HEIGHT],
+  ];
+  const boxes = places.map(([left, top]) => ({
+    left: left - 3, right: left + width + 3, top: top - 1, bottom: top + LABEL_HEIGHT + 1,
+  }));
+  const free = boxes.findIndex((box) => !taken.some((other) => (
+    box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
+  )) && !covers(box));
+  if (free < 0 && !required) return false;
+  const index = Math.max(0, free);
+  const [left, top] = places[index];
+  taken.push(boxes[index]);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = theme.background;
+  ctx.strokeText(label, left, top + LABEL_HEIGHT / 2);
+  ctx.fillStyle = theme.foreground;
+  ctx.fillText(label, left, top + LABEL_HEIGHT / 2);
+  return true;
+}
+
+function shortened(label: string, limit: number) {
+  return label.length > limit ? `${label.slice(0, limit - 1).trimEnd()}…` : label;
+}
+
+/** Places, around the origin, of the layouts that do not use physics. */
+function arrangeNodes(
+  nodes: GNode[],
+  degrees: Map<string, number>,
+  mode: "radial" | "type" | "connections",
+): Map<string, [number, number]> {
+  const spacing = 34;
+  const places = new Map<string, [number, number]>();
+  const byDegree = (a: GNode, b: GNode) => (degrees.get(b.id) || 0) - (degrees.get(a.id) || 0);
+  const kind = (node: GNode) => `${node.type}:${node.colorId || ""}`;
+  if (mode === "radial") {
+    const ordered = [...nodes].sort((a, b) => kind(a).localeCompare(kind(b)) || byDegree(a, b));
+    const radius = Math.max(140, (ordered.length * spacing) / (2 * Math.PI));
+    ordered.forEach((node, index) => {
+      const angle = (2 * Math.PI * index) / Math.max(1, ordered.length) - Math.PI / 2;
+      places.set(node.id, [radius * Math.cos(angle), radius * Math.sin(angle)]);
+    });
+    return places;
+  }
+  if (mode === "connections") {
+    // The most connected nodes in the center, the others in even circles.
+    const ordered = [...nodes].sort(byDegree);
+    let index = 0;
+    for (let ring = 0; index < ordered.length; ring += 1) {
+      const radius = ring * spacing * 1.35;
+      const count = Math.min(
+        ordered.length - index,
+        ring === 0 ? 1 : Math.max(1, Math.floor((2 * Math.PI * radius) / spacing)),
+      );
+      for (let step = 0; step < count; step += 1) {
+        const angle = (2 * Math.PI * step) / count - Math.PI / 2 + ring * 0.4;
+        places.set(ordered[index + step].id, [radius * Math.cos(angle), radius * Math.sin(angle)]);
+      }
+      index += count;
+    }
+    return places;
+  }
+  const groups = new Map<string, GNode[]>();
+  for (const node of nodes) groups.set(node.type, [...(groups.get(node.type) || []), node]);
+  const blocks = [...groups.entries()]
+    .sort(([a, first], [b, second]) => second.length - first.length || a.localeCompare(b))
+    .map(([, members]) => ({
+      members: members.sort((a, b) => kind(a).localeCompare(kind(b)) || byDegree(a, b)),
+      columns: Math.max(1, Math.ceil(Math.sqrt(members.length * 0.7))),
+    }));
+  const gap = spacing * 1.6;
+  const total = blocks.reduce((sum, block) => sum + (block.columns - 1) * spacing, 0) + gap * (blocks.length - 1);
+  let left = -total / 2;
+  for (const { members, columns } of blocks) {
+    const rows = Math.ceil(members.length / columns);
+    members.forEach((node, index) => {
+      places.set(node.id, [
+        left + (index % columns) * spacing,
+        (Math.floor(index / columns) - (rows - 1) / 2) * spacing,
+      ]);
+    });
+    left += (columns - 1) * spacing + gap;
+  }
+  return places;
 }
 
 interface LN extends SimulationNodeDatum {
@@ -287,7 +389,17 @@ interface LN extends SimulationNodeDatum {
   vy: number;
   r: number;
   node: GNode;
+  /** Where the physics wants the node. The drawing moves there smoothly. */
+  targetX?: number;
+  targetY?: number;
 }
+
+// Up to this size the canvas is drawn again at each step of a zoom.
+const LIVE_REDRAW_NODES = 1_500;
+const FOCUS_FADE_MS = 160;
+const DIMMED = 0.16;
+/** What the buttons over the graph can ask the camera to do. */
+export type GraphCamera = { zoomBy: (factor: number) => void; fit: () => void };
 export type GraphLayoutMode = "brain" | "radial" | "type" | "connections";
 
 type GraphPaletteColor = {
@@ -370,7 +482,8 @@ export function useGraphData(apiUrl: string, enabled = true) {
     async function loadMetadata() {
       const [summaryResponse, paletteResponse] = await Promise.all([
         readGraph(`${apiUrl}/api/v1/graph/summary?includeProvisional=true`, 10_000),
-        readGraph(`${apiUrl}/api/v1/graph/palette`, 4_000, 0).catch(() => null),
+        // Without it the nodes lose the colour of their subject.
+        readGraph(`${apiUrl}/api/v1/graph/palette`, 10_000).catch(() => null),
       ]);
       if (!summaryResponse.ok) throw new Error("Graph summary unavailable");
       const summary = await summaryResponse.json();
@@ -507,7 +620,7 @@ function tooltipCtx(g: { nodes: GNode[]; edges: GEdge[] }) {
 }
 
 export function GraphCanvas({
-  data, onNavigate, onSelect, onOpen, selectedId, highlightedIds = [], manualInsightScope, showFilteredLabels = false, zoom, setZoom, pan, setPan, layoutMode = "brain",
+  data, onNavigate, onSelect, onOpen, selectedId, highlightedIds = [], manualInsightScope, showFilteredLabels = false, zoom, setZoom, pan, setPan, layoutMode = "brain", cameraRef,
 }: {
   data: {
     nodes: GNode[];
@@ -525,6 +638,7 @@ export function GraphCanvas({
   zoom: number; setZoom: (z: number) => void;
   pan: { x: number; y: number }; setPan: (p: { x: number; y: number }) => void;
   layoutMode?: GraphLayoutMode;
+  cameraRef?: RefObject<GraphCamera | null>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -546,6 +660,34 @@ export function GraphCanvas({
   const viewRef = useRef({ zoom, pan });
   const renderedViewRef = useRef({ zoom, pan });
   const [renderRevision, setRenderRevision] = useState(0);
+  const drawRef = useRef<(() => void) | null>(null);
+  const drawFrameRef = useRef(0);
+  const focusFadeRef = useRef<{ previous: Set<string>; current: Set<string>; startedAt: number }>({
+    previous: new Set(), current: new Set(), startedAt: 0,
+  });
+  const requestDraw = useCallback(() => {
+    if (drawFrameRef.current) return;
+    drawFrameRef.current = requestAnimationFrame(() => {
+      drawFrameRef.current = 0;
+      drawRef.current?.();
+    });
+  }, []);
+  useEffect(() => () => {
+    cancelAnimationFrame(drawFrameRef.current);
+    drawFrameRef.current = 0;
+  }, []);
+  useEffect(() => {
+    const observer = new MutationObserver(requestDraw);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, [requestDraw]);
+  useEffect(() => {
+    // A new panel size needs a new canvas, not a stretched one.
+    if (!containerRef.current) return;
+    const observer = new ResizeObserver(requestDraw);
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, [requestDraw]);
   const [tooltip, setTooltip] = useState<{ x: number; y: number; n: any } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const W = 6000, H = 6000;
@@ -673,10 +815,11 @@ export function GraphCanvas({
         layoutRef.current.map((node) => [node.node.id, [node.x, node.y, node.fx != null && node.fy != null ? 1 : 0]]),
       );
       sessionStorage.setItem(layoutStorageKey, JSON.stringify(positions));
+      sessionStorage.setItem(`${layoutStorageKey}:edges`, String(data.edges.length));
     } catch {
       // Storage can be unavailable or full; layout persistence is an optimization.
     }
-  }, [layoutStorageKey]);
+  }, [layoutStorageKey, data.edges.length]);
 
   const initLayout = useCallback(() => {
     const now = performance.now();
@@ -709,22 +852,9 @@ export function GraphCanvas({
       degrees.set(edge.source, (degrees.get(edge.source) || 0) + 1);
       degrees.set(edge.target, (degrees.get(edge.target) || 0) + 1);
     }
-    const sorted = [...data.nodes].sort((a, b) => (degrees.get(b.id) || 0) - (degrees.get(a.id) || 0));
-    const rank = new Map(sorted.map((node, index) => [node.id, index]));
-    const byType = new Map<string, GNode[]>();
-    for (const node of data.nodes) {
-      const group = byType.get(node.type) || [];
-      group.push(node);
-      byType.set(node.type, group);
-    }
-    const typeOrder = [...byType.keys()].sort();
-    const typeIndex = new Map(typeOrder.map((type, index) => [type, index]));
-    const typeRanks = new Map(
-      [...byType].map(([type, nodes]) => [
-        type,
-        new Map(nodes.map((node, index) => [node.id, index])),
-      ]),
-    );
+    const arranged = layoutMode === "brain"
+      ? new Map<string, [number, number]>()
+      : arrangeNodes(data.nodes, degrees, layoutMode);
 
     let storedPositions = new Map<string, [number, number, number?]>();
     try {
@@ -735,7 +865,6 @@ export function GraphCanvas({
     }
     const layout: LN[] = data.nodes.map((n, i) => {
       const angle = i * 2.399963229728653;
-      const radialAngle = (2 * Math.PI * i) / Math.max(1, data.nodes.length);
       const degree = degrees.get(n.id) || n.connectionsCount || 0;
       const r = nodeRadius(n, degree);
       const stored = storedPositions.get(n.id);
@@ -743,31 +872,27 @@ export function GraphCanvas({
         return { x: stored[0], y: stored[1], vx: 0, vy: 0, r, node: n,
           ...(stored[2] === 1 ? { fx: stored[0], fy: stored[1] } : {}) };
       }
-      if (layoutMode === "type") {
-        const col = typeIndex.get(n.type) || 0;
-        const group = byType.get(n.type) || [];
-        const pos = typeRanks.get(n.type)?.get(n.id) || 0;
-        const x = W / 2 - ((typeOrder.length - 1) * 180) / 2 + col * 180;
-        const y = H / 2 - ((group.length - 1) * 34) / 2 + pos * 34;
-        return { x, y, vx: 0, vy: 0, r, node: n };
-      }
-      if (layoutMode === "connections") {
-        const nodeRank = rank.get(n.id) || 0;
-        const radius = nodeRank < 5 ? 90 : 220 + Math.floor(nodeRank / 24) * 120;
-        const localAngle = (2 * Math.PI * nodeRank) / Math.max(6, data.nodes.length);
-        return { x: W / 2 + radius * Math.cos(localAngle), y: H / 2 + radius * Math.sin(localAngle), vx: 0, vy: 0, r, node: n };
-      }
-      const radius = layoutMode === "radial"
-        ? Math.max(180, Math.sqrt(data.nodes.length) * 24)
-        : data.nodes.length >= 8_000
-          ? 18 + Math.sqrt(i + 1) * 9
-          : Math.min(110, 18 + Math.sqrt(i + 1) * 9);
-      const layoutAngle = layoutMode === "radial" ? radialAngle : angle;
-      return { x: W / 2 + radius * Math.cos(layoutAngle), y: H / 2 + radius * (layoutMode === "radial" ? 1 : 0.72) * Math.sin(layoutAngle), vx: 0, vy: 0, r, node: n };
+      const place = arranged.get(n.id);
+      if (place) return { x: W / 2 + place[0], y: H / 2 + place[1], vx: 0, vy: 0, r, node: n };
+      const radius = 18 + Math.sqrt(i + 1) * 9;
+      return { x: W / 2 + radius * Math.cos(angle), y: H / 2 + radius * 0.72 * Math.sin(angle), vx: 0, vy: 0, r, node: n };
     });
+    if (storedPositions.size) {
+      // A new node appears beside what it is connected to.
+      const placed = new Map(layout.filter((node) => storedPositions.has(node.node.id)).map((node) => [node.node.id, node]));
+      for (const [index, node] of layout.entries()) {
+        if (placed.has(node.node.id)) continue;
+        const neighbors = [...(adjacency.get(node.node.id) || [])]
+          .map((id) => placed.get(id)).filter((neighbor): neighbor is LN => Boolean(neighbor));
+        if (!neighbors.length) continue;
+        const angle = index * 2.399963229728653;
+        node.x = neighbors.reduce((sum, neighbor) => sum + neighbor.x, 0) / neighbors.length + 24 * Math.cos(angle);
+        node.y = neighbors.reduce((sum, neighbor) => sum + neighbor.y, 0) / neighbors.length + 24 * Math.sin(angle);
+      }
+    }
     layoutRef.current = layout;
     layoutByIdRef.current = new Map(layout.map((node) => [node.node.id, node]));
-  }, [data.nodes, data.edges, layoutMode, layoutStorageKey]);
+  }, [adjacency, data.nodes, data.edges, layoutMode, layoutStorageKey]);
 
   useEffect(() => { initLayout(); }, [initLayout]);
 
@@ -801,6 +926,15 @@ export function GraphCanvas({
           y: event.transform.y - rect.height / 2 + nextZoom * H / 2,
         };
         viewRef.current = { zoom: nextZoom, pan: nextPan };
+        if (layoutRef.current.length <= LIVE_REDRAW_NODES) {
+          requestDraw();
+          window.clearTimeout(cameraCommitTimerRef.current);
+          cameraCommitTimerRef.current = window.setTimeout(() => {
+            setZoom(nextZoom);
+            setPan(nextPan);
+          }, 160);
+          return;
+        }
         const renderedView = renderedViewRef.current;
         const scale = nextZoom / renderedView.zoom;
         const offsetX = (1 - scale) * rect.width / 2 + nextPan.x - scale * renderedView.pan.x;
@@ -826,18 +960,22 @@ export function GraphCanvas({
     fitGraphRef.current = (duration = 520) => {
       if (!layoutRef.current.length) return;
       const bounds = layoutRef.current.reduce(
-        (box, node) => ({
-          minX: Math.min(box.minX, node.x - node.r),
-          maxX: Math.max(box.maxX, node.x + node.r),
-          minY: Math.min(box.minY, node.y - node.r),
-          maxY: Math.max(box.maxY, node.y + node.r),
-        }),
+        (box, node) => {
+          const x = node.targetX ?? node.x;
+          const y = node.targetY ?? node.y;
+          return {
+            minX: Math.min(box.minX, x - node.r),
+            maxX: Math.max(box.maxX, x + node.r),
+            minY: Math.min(box.minY, y - node.r),
+            maxY: Math.max(box.maxY, y + node.r),
+          };
+        },
         { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
       );
       const viewport = container.getBoundingClientRect();
       const graphWidth = Math.max(1, bounds.maxX - bounds.minX);
       const graphHeight = Math.max(1, bounds.maxY - bounds.minY);
-      const padding = Math.min(96, Math.max(40, Math.min(viewport.width, viewport.height) * 0.1));
+      const padding = Math.min(72, Math.max(28, Math.min(viewport.width, viewport.height) * 0.07));
       const fittedScale = Math.max(
         0.08,
         Math.min(1.4, (viewport.width - padding * 2) / graphWidth, (viewport.height - padding * 2) / graphHeight),
@@ -853,14 +991,31 @@ export function GraphCanvas({
       else selection.transition().duration(duration).call(behavior.transform, target);
     };
 
+    const cameraDuration = (milliseconds: number) => (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : milliseconds
+    );
+    if (cameraRef) {
+      cameraRef.current = {
+        zoomBy: (factor) => {
+          userMovedCameraRef.current = true;
+          selection.interrupt().transition().duration(cameraDuration(180)).call(behavior.scaleBy, factor);
+        },
+        fit: () => {
+          userMovedCameraRef.current = false;
+          fitGraphRef.current?.(cameraDuration(360));
+        },
+      };
+    }
+
     return () => {
+      if (cameraRef) cameraRef.current = null;
       window.clearTimeout(cameraCommitTimerRef.current);
       canvas.style.transform = "";
       selection.interrupt().on(".zoom", null);
       zoomBehaviorRef.current = null;
       fitGraphRef.current = null;
     };
-  }, [setPan, setZoom]);
+  }, [cameraRef, requestDraw, setPan, setZoom]);
 
   useEffect(() => {
     if (cameraAnimatingRef.current) return;
@@ -889,7 +1044,8 @@ export function GraphCanvas({
     initialWorkerSettledRef.current = false;
     userMovedCameraRef.current = Boolean(selectedIdRef.current);
     if (layoutMode !== "brain" || !layoutRef.current.length) {
-      setRenderRevision((value) => value + 1);
+      if (!userMovedCameraRef.current) fitGraphRef.current?.(0);
+      requestDraw();
       return;
     }
 
@@ -907,59 +1063,115 @@ export function GraphCanvas({
     }
 
     const ids = new Set(nodes.map((node) => node.node.id));
-    const links = data.edges
+    const links: PhysicsEdge[] = data.edges
       .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
-      .map((edge) => ({ source: edge.source, target: edge.target }));
+      .map((edge) => ({
+        source: edge.source,
+        target: edge.target,
+        weight: edge.confidenceInterval?.lower ?? edge.confidence ?? 0.5,
+      }));
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const fitTimers = [window.setTimeout(() => {
-      if (!userMovedCameraRef.current) fitGraphRef.current?.(reduceMotion ? 0 : 280);
-    }, 80)];
-    setRenderRevision((value) => value + 1);
+    let settled = false;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(layoutStorageKey) || "{}") as Record<string, unknown>;
+      const known = nodes.filter((node) => stored[node.node.id]).length;
+      const storedEdges = Number(sessionStorage.getItem(`${layoutStorageKey}:edges`) || 0);
+      settled = links.length > 0 && known >= nodes.length * 0.9 && storedEdges >= links.length * 0.9;
+    } catch {
+      settled = false;
+    }
+    if (settled) fitGraphRef.current?.(0);
+    requestDraw();
 
     let worker: Worker;
     try {
       worker = new Worker(new URL("./graph-layout.worker.ts", import.meta.url), { type: "module" });
     } catch {
-      return () => fitTimers.forEach(window.clearTimeout);
+      fitGraphRef.current?.(0);
+      return;
     }
     layoutWorkerRef.current = worker;
-    worker.onmessage = (event: MessageEvent<{
-      done: boolean;
-      positions: Array<{ id: string; x: number; y: number }>;
-    }>) => {
-      for (const position of event.data.positions) {
-        const node = layoutByIdRef.current.get(position.id);
-        if (!node || node.fx !== undefined || node.fy !== undefined) continue;
-        node.x = position.x;
-        node.y = position.y;
-      }
-      setRenderRevision((value) => value + 1);
-      if (event.data.done) {
-        persistLayout();
-        if (!initialWorkerSettledRef.current) {
-          initialWorkerSettledRef.current = true;
-          if (!userMovedCameraRef.current) fitGraphRef.current?.(reduceMotion ? 0 : 320);
+    let moveFrame = 0;
+    let finished = false;
+    const finish = () => {
+      persistLayout();
+      if (initialWorkerSettledRef.current) return;
+      initialWorkerSettledRef.current = true;
+      if (!userMovedCameraRef.current) fitGraphRef.current?.(reduceMotion ? 0 : 360);
+    };
+    // The worker and the screen have their own rhythm: each frame covers part of
+    // the way that is left, so the movement has no steps and no jumps.
+    const move = () => {
+      moveFrame = 0;
+      let moving = false;
+      for (const node of nodes) {
+        if (node.targetX === undefined || node.targetY === undefined) continue;
+        const x = node.targetX - node.x;
+        const y = node.targetY - node.y;
+        if (reduceMotion || Math.abs(x) + Math.abs(y) < 0.08) {
+          node.x = node.targetX;
+          node.y = node.targetY;
+          continue;
         }
+        node.x += x * 0.24;
+        node.y += y * 0.24;
+        moving = true;
       }
+      requestDraw();
+      if (moving) moveFrame = requestAnimationFrame(move);
+      else if (finished) finish();
+    };
+    let firstUpdate = true;
+    worker.onmessage = ({ data: update }: MessageEvent<LayoutUpdate>) => {
+      nodes.forEach((node, index) => {
+        if (node.fx != null || node.fy != null) {
+          node.targetX = undefined;
+          node.targetY = undefined;
+          return;
+        }
+        node.targetX = update.positions[index * 2];
+        node.targetY = update.positions[index * 2 + 1];
+      });
+      finished = update.done;
+      if (firstUpdate) {
+        firstUpdate = false;
+        if (!userMovedCameraRef.current) fitGraphRef.current?.(reduceMotion ? 0 : 420);
+      }
+      if (!moveFrame) moveFrame = requestAnimationFrame(move);
     };
     worker.onerror = () => {
       worker.terminate();
       if (layoutWorkerRef.current === worker) layoutWorkerRef.current = null;
+      if (!userMovedCameraRef.current) fitGraphRef.current?.(0);
     };
+    const viewport = containerRef.current?.getBoundingClientRect();
+    const physicsNodes: PhysicsNode[] = nodes.map((node) => ({
+      id: node.node.id,
+      x: node.x,
+      y: node.y,
+      fx: node.fx,
+      fy: node.fy,
+      r: node.r,
+      group: node.node.clusterId != null ? String(node.node.clusterId) : "",
+      order: `${node.node.type}:${node.node.colorId || ""}`,
+    }));
     worker.postMessage({
-      nodes: nodes.map((node) => ({ id: node.node.id, x: node.x, y: node.y, fx: node.fx, fy: node.fy, vx: 0, vy: 0, r: node.r })),
+      type: "init",
+      nodes: physicsNodes,
       edges: links,
       width: W,
       height: H,
-      iterations: reduceMotion ? 36 : nodes.length > 3_000 ? 40 : nodes.length > 1_000 ? 60 : 90,
+      aspect: viewport && viewport.height > 0 ? viewport.width / viewport.height : 1,
+      settled,
+      still: reduceMotion,
     });
 
     return () => {
       worker.terminate();
+      cancelAnimationFrame(moveFrame);
       if (layoutWorkerRef.current === worker) layoutWorkerRef.current = null;
-      fitTimers.forEach(window.clearTimeout);
     };
-  }, [data.nodes, data.edges, layoutMode, persistLayout]);
+  }, [data.nodes, data.edges, layoutMode, layoutStorageKey, persistLayout, requestDraw]);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -967,7 +1179,6 @@ export function GraphCanvas({
     const canvasEl = canvas;
     const ctx = canvasEl.getContext("2d")!;
 
-    let raf = 0;
     function prepareCanvas() {
       const rect = containerRef.current?.getBoundingClientRect();
       const width = Math.max(1, Math.floor(rect?.width || 1));
@@ -1030,39 +1241,78 @@ export function GraphCanvas({
       spatialIndexRef.current = spatialIndex;
       const visibleIds = new Set(visibleNodes.map((node) => node.node.id));
 
-      for (const e of data.edges) {
-        const s = nodeIndex.get(e.source);
-        const t = nodeIndex.get(e.target);
-        if (!s || !t || (!visibleIds.has(e.source) && !visibleIds.has(e.target))) continue;
-        const isFocusedEdge = Boolean(focusId)
-          && focusedIds.has(e.source)
-          && focusedIds.has(e.target)
-          && (focusRoots.has(e.source) || focusRoots.has(e.target));
-        const isHighlightedEdge = isFocusedEdge || highlighted.has(e.source) || highlighted.has(e.target);
-        ct.beginPath();
-        ct.moveTo(s.x, s.y);
-        ct.lineTo(t.x, t.y);
-        ct.globalAlpha = focusId && !isFocusedEdge ? 0.12 : isHighlightedEdge ? 0.84 : 0.32;
-        ct.strokeStyle = isHighlightedEdge ? COLORS.selected.fill : edgeColor(e.type);
-        const edgeConfidence = e.confidenceInterval?.lower ?? e.confidence ?? 0;
-        ct.lineWidth = isHighlightedEdge ? 1.35 : Math.max(0.55, edgeConfidence * 0.95);
-        ct.stroke();
-        if (!SYMMETRIC_EDGES.has(e.type)) {
-          const angle = Math.atan2(t.y - s.y, t.x - s.x);
-          const targetRadius = t.r + 2;
-          const tipX = t.x - Math.cos(angle) * targetRadius;
-          const tipY = t.y - Math.sin(angle) * targetRadius;
-          const arrowSize = isHighlightedEdge ? 4 : 2.8;
-          ct.beginPath();
-          ct.moveTo(tipX, tipY);
-          ct.lineTo(tipX - Math.cos(angle - Math.PI / 6) * arrowSize, tipY - Math.sin(angle - Math.PI / 6) * arrowSize);
-          ct.lineTo(tipX - Math.cos(angle + Math.PI / 6) * arrowSize, tipY - Math.sin(angle + Math.PI / 6) * arrowSize);
-          ct.closePath();
-          ct.fillStyle = isHighlightedEdge ? COLORS.selected.fill : edgeColor(e.type);
-          ct.fill();
-        }
-        ct.globalAlpha = 1;
+      const theme = readGraphTheme();
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const fade = focusFadeRef.current;
+      if (fade.current !== focusedIds) {
+        focusFadeRef.current = { previous: fade.current, current: focusedIds, startedAt: performance.now() };
       }
+      const { previous, startedAt } = focusFadeRef.current;
+      const fadeProgress = reducedMotion ? 1 : Math.min(1, (performance.now() - startedAt) / FOCUS_FADE_MS);
+      const visibilityIn = (ids: Set<string>, id: string) => (!ids.size || ids.has(id) ? 1 : DIMMED);
+      const visibilityOf = (id: string) => {
+        const before = visibilityIn(previous, id);
+        return before + (visibilityIn(focusedIds, id) - before) * fadeProgress;
+      };
+
+      // Edges of one colour are one path: lines that cross do not add up to a
+      // dark spot, and a dense graph needs few drawing operations.
+      const calm = Math.min(1, Math.max(0.5, 1.25 - Math.log10(data.edges.length + 1) / 4.2));
+      const drawArrows = renderZoom >= 1.3 || Boolean(focusId);
+      type Segment = { source: LN; target: LN; directed: boolean };
+      const quiet = new Map<string, Segment[]>();
+      const bright: Segment[] = [];
+      for (const e of data.edges) {
+        const source = nodeIndex.get(e.source);
+        const target = nodeIndex.get(e.target);
+        if (!source || !target || (!visibleIds.has(e.source) && !visibleIds.has(e.target))) continue;
+        const segment = { source, target, directed: !SYMMETRIC_EDGES.has(e.type) };
+        const focused = focusRoots.has(e.source) || focusRoots.has(e.target);
+        if (focused || (!focusId && (highlighted.has(e.source) || highlighted.has(e.target)))) {
+          bright.push(segment);
+          continue;
+        }
+        const support = e.confidenceInterval?.lower ?? e.confidence ?? 0;
+        const key = `${edgeColor(e.type)}|${support >= 0.66 ? 1.15 : support >= 0.33 ? 0.85 : 0.65}`;
+        const group = quiet.get(key);
+        if (group) group.push(segment);
+        else quiet.set(key, [segment]);
+      }
+      const strokeSegments = (segments: Segment[], color: string, width: number, alpha: number, arrow: number) => {
+        ct.globalAlpha = alpha;
+        ct.strokeStyle = color;
+        ct.lineWidth = width;
+        ct.beginPath();
+        for (const { source, target } of segments) {
+          ct.moveTo(source.x, source.y);
+          ct.lineTo(target.x, target.y);
+        }
+        ct.stroke();
+        if (!arrow) return;
+        ct.fillStyle = color;
+        ct.beginPath();
+        for (const { source, target, directed } of segments) {
+          if (!directed) continue;
+          const angle = Math.atan2(target.y - source.y, target.x - source.x);
+          const tipX = target.x - Math.cos(angle) * (target.r + 3);
+          const tipY = target.y - Math.sin(angle) * (target.r + 3);
+          ct.moveTo(tipX, tipY);
+          ct.lineTo(tipX - Math.cos(angle - Math.PI / 7) * arrow, tipY - Math.sin(angle - Math.PI / 7) * arrow);
+          ct.lineTo(tipX - Math.cos(angle + Math.PI / 7) * arrow, tipY - Math.sin(angle + Math.PI / 7) * arrow);
+          ct.closePath();
+        }
+        ct.fill();
+      };
+      const quietAlpha = (theme.dark ? 0.42 : 0.34) * calm
+        * (focusId ? 1 - 0.65 * fadeProgress : 0.35 + 0.65 * fadeProgress);
+      for (const [key, segments] of quiet) {
+        const [color, width] = key.split("|");
+        strokeSegments(segments, color, Number(width), quietAlpha, drawArrows && !focusId ? 3 : 0);
+      }
+      if (bright.length) {
+        strokeSegments(bright, COLORS.selected.fill, 1.4, focusId ? 0.3 + 0.5 * fadeProgress : 0.7, 4.5);
+      }
+      ct.globalAlpha = 1;
 
       let hasActivePulse = false;
       for (const n of visibleNodes) {
@@ -1076,22 +1326,20 @@ export function GraphCanvas({
           manualNodes.current.delete(n.node.id);
         }
         const isSel = n.node.id === selectedId;
-        const isHovered = n.node.id === hoveredId;
-        const isHighlighted = isHovered || highlighted.has(n.node.id);
-        const isDimmed = Boolean(focusId) && !focusedIds.has(n.node.id);
+        const isHighlighted = n.node.id === hoveredId || highlighted.has(n.node.id);
         const nodeType = n.node.type as NodeColorKey;
         const semanticColor = data.palette?.[n.node.colorId || ""];
         const configuredColors = COLORS[nodeType];
         const fallbackColors = configuredColors && "label" in configuredColors
           ? configuredColors
           : COLORS.note;
-        const colors = nodeType === "note" || nodeType === "insight"
-          ? COLORS[nodeType]
+        const fill = nodeType === "note" || nodeType === "insight"
+          ? COLORS[nodeType].fill
           : semanticColor
-            ? { fill: semanticColor.lightHex, border: semanticColor.border, label: semanticColor.text }
+            ? (theme.dark && semanticColor.darkHex) || semanticColor.lightHex
             : n.node.colorId === "pending"
-              ? COLORS.orphan
-              : fallbackColors;
+              ? COLORS.orphan.fill
+              : fallbackColors.fill;
         const r = isSel ? n.r * 1.2 : n.r;
         const shape = nodeShape(n.node.type);
         const addedAt = freshNodes.current.get(n.node.id);
@@ -1099,41 +1347,86 @@ export function GraphCanvas({
         hasActivePulse = hasActivePulse || Boolean(isNew);
         const pulsePhase = isNew ? (performance.now() - addedAt) / 4000 : 1; // 0 → 1 over 4s
 
-        ct.globalAlpha = isDimmed ? 0.14 : 1;
+        const visibility = visibilityOf(n.node.id);
+        ct.globalAlpha = visibility;
         if (isSel || isHighlighted) {
           pathNodeShape(ct, n.x, n.y, r + 6, shape);
           ct.fillStyle = isSel ? COLORS.selected.glow : "rgba(204,65,104,0.18)"; ct.fill();
         }
 
         if (isNew && !isSel) {
-          const pulseRadius = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-            ? r + 10 : r + 8 + Math.sin(pulsePhase * Math.PI * 4) * 4;
+          const pulseRadius = reducedMotion ? r + 10 : r + 8 + Math.sin(pulsePhase * Math.PI * 4) * 4;
           const alpha = (1 - pulsePhase) * 0.4;
           ct.beginPath(); ct.arc(n.x, n.y, pulseRadius, 0, Math.PI * 2);
           ct.fillStyle = `rgba(217,138,0,${alpha})`;
           ct.fill();
         }
 
+        // A gap of background colour separates the node from the lines under it.
+        ct.globalAlpha = 1;
+        pathNodeShape(ct, n.x, n.y, r + 1.8, shape);
+        ct.fillStyle = theme.background; ct.fill();
+        ct.globalAlpha = visibility;
         pathNodeShape(ct, n.x, n.y, r, shape);
-        ct.fillStyle = colors.fill; ct.fill();
-        const labelIsReadable = !isHovered && (showFilteredLabels || isSel) && renderZoom >= 0.7;
-        if (labelIsReadable) {
-          drawNetworkNodeLabel(ct, n.node, n.x, n.y, r, isSel || isHighlighted);
-        }
-
+        ct.fillStyle = fill; ct.fill();
         ct.globalAlpha = 1;
       }
+
+      // Labels last and in screen pixels: sharp at any zoom, over every node.
+      ct.restore();
+      ct.save();
+      ct.textAlign = "left";
+      ct.textBaseline = "middle";
+      ct.lineJoin = "round";
+      const priority = (node: LN) => (
+        node.node.id === selectedId ? 4_000
+          : highlighted.has(node.node.id) ? 3_000
+            : focusedIds.has(node.node.id) ? 2_000 : 0
+      ) + node.r;
+      const focusing = focusedIds.size > 0;
+      const labelBudget = focusing ? 40 : showFilteredLabels ? 80 : Math.round(Math.min(90, 8 + 18 * renderZoom * renderZoom));
+      const onScreen = visibleNodes
+        .filter((node) => !focusing || focusedIds.has(node.node.id))
+        .map((node) => ({
+          node,
+          x: width / 2 + renderPan.x + renderZoom * (node.x - W / 2),
+          y: height / 2 + renderPan.y + renderZoom * (node.y - H / 2),
+          r: node.r * renderZoom,
+        }));
+      const taken: LabelBox[] = [];
+      let written = 0;
+      for (const item of [...onScreen].sort((a, b) => priority(b.node) - priority(a.node))) {
+        if (written >= labelBudget) break;
+        const n = item.node;
+        const id = n.node.id;
+        // The card of the hovered node already shows its name.
+        if (id === hoveredId && id !== selectedId) continue;
+        const emphasized = id === selectedId || highlighted.has(id);
+        if (!emphasized && !focusing && !showFilteredLabels && n.r * renderZoom < 6.5) continue;
+        const label = shortened(shortNodeLabel(n.node.label || n.node.title || ""), renderZoom < 1 && !emphasized ? 26 : 44);
+        if (!label) continue;
+        ct.globalAlpha = focusing ? fadeProgress : 1;
+        const done = drawNodeLabel(
+          ct, label, item.x, item.y, item.r, taken,
+          (box) => onScreen.some((other) => (
+            other !== item
+            && other.x + other.r > box.left && other.x - other.r < box.right
+            && other.y + other.r > box.top && other.y - other.r < box.bottom
+          )),
+          theme, { strong: emphasized, required: id === selectedId },
+        );
+        if (done) written += 1;
+      }
+      if (fadeProgress < 1) hasActivePulse = true;
 
       ct.globalAlpha = 1;
       ct.restore();
       renderedViewRef.current = currentView;
-      if (hasActivePulse) raf = requestAnimationFrame(render);
+      if (hasActivePulse) requestDraw();
     }
+    drawRef.current = render;
     render();
-    return () => {
-      cancelAnimationFrame(raf);
-    };
-  }, [data, zoom, pan, selectedId, hoveredId, focusId, focusRoots, focusedIds, highlighted, renderRevision, showFilteredLabels, manualInsightScope]);
+  }, [data, zoom, pan, selectedId, hoveredId, focusId, focusRoots, focusedIds, highlighted, renderRevision, requestDraw, showFilteredLabels, manualInsightScope]);
 
   const toWorld = (cx: number, cy: number) => {
     if (!containerRef.current) return { x: 0, y: 0 };
@@ -1186,13 +1479,13 @@ export function GraphCanvas({
         role="img"
         aria-label={`Knowledge graph with ${data.nodes.length} nodes and ${data.edges.length} connections`}
         data-layout-engine="d3-force-v7-worker"
-        data-velocity-decay="0.32"
-        data-collision-padding="5"
+        data-velocity-decay={VELOCITY_DECAY}
+        data-collision-padding={COLLISION_PADDING}
         data-node-radius-range="4-11"
         data-node-border="none"
         data-edge-policy="all-visible"
         data-drag-physics="linked-neighbors"
-        data-node-label-policy="hover-selection-filter"
+        data-node-label-policy="no-overlap"
         data-drag-open-threshold="5"
         data-selected-node={selectedId || ""}
         onMouseDown={e => {
@@ -1229,7 +1522,7 @@ export function GraphCanvas({
               n.x = w.x;
               n.y = w.y;
               layoutWorkerRef.current?.postMessage({ type: "drag", id: n.node.id, x: w.x, y: w.y });
-              setRenderRevision((value) => value + 1);
+              requestDraw();
             }
             return;
           }
@@ -1294,7 +1587,9 @@ export function GraphCanvas({
               <div className="space-y-1">
                 {tooltip.n.relations.slice(0, 3).map((relation: any, index: number) => (
                   <div key={`${relation.direction}-${relation.type}-${relation.peer}-${index}`} className="flex min-w-0 items-center gap-1.5 text-[9px] leading-3 opacity-85">
-                    <span aria-hidden="true">{relation.direction === "out" ? "->" : "<-"}</span>
+                    {relation.direction === "out"
+                      ? <ArrowRight className="size-2.5 shrink-0 opacity-70" aria-label="to" />
+                      : <ArrowLeft className="size-2.5 shrink-0 opacity-70" aria-label="from" />}
                     <span className="shrink-0 font-medium">{humanEdgeType(relation.type)}</span>
                     <span className="truncate opacity-70">{relation.peer}</span>
                   </div>

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
+import { CircleHelp, Menu, Network, Settings } from "lucide-react";
 
 const CommandPalette = dynamic(() => import("./command-palette").then((module) => module.CommandPalette));
 const ObservabilityPanel = dynamic(() => import("./observability-panel").then((module) => module.ObservabilityPanel));
@@ -134,9 +135,9 @@ function Shell({ children }: { children?: ReactNode }) {
     };
   }, [router]);
   return (
-    <main className="bb-workspace flex h-[100dvh] overflow-hidden bg-background text-foreground">
+    <main className="bb-workspace flex h-[100dvh] overflow-hidden bg-background pb-14 text-foreground sm:pb-0">
       {w.cmdOpen && <CommandPalette open onClose={() => w.setCmdOpen(false)} onNavigate={w.openNote} onCreateNote={() => w.createDraft()} onScanVault={w.scanVault} onCreateDraft={() => w.createDraft()} apiUrl={w.api} />}
-      {w.monitorOpen && <ObservabilityPanel open apiUrl={w.api} onClose={() => w.setMonitorOpen(false)} />}
+      {w.monitorOpen && <ObservabilityPanel open initialTab={w.monitorTab} apiUrl={w.api} onOpenNote={(path) => { w.setMonitorOpen(false); void w.openNote(path); }} onClose={() => w.setMonitorOpen(false)} />}
       {w.settingsOpen && <SettingsPanel open onClose={() => w.setSettingsOpen(false)} apiUrl={w.api} />}
       {w.guideOpen && <GuidePanel
         open={w.guideOpen}
@@ -152,8 +153,8 @@ function Shell({ children }: { children?: ReactNode }) {
       <RequiredAiSetup demo={isDemo} />
 
       {w.toasts.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2" role="alert" aria-live="polite">
-          {w.toasts.map(t => <div key={t.id} className={`animate-slide-up rounded-xl px-3 py-2 text-sm shadow-md ${t.kind === "error" ? "bg-red-600/90 text-white" : t.kind === "success" ? "bg-accent/90 text-white" : "bg-panel/90 text-foreground ring-1 ring-border/50"}`}>{t.text}</div>)}
+        <div className="fixed bottom-[4.5rem] right-4 z-50 flex flex-col gap-2 sm:bottom-4" role="alert" aria-live="polite">
+          {w.toasts.map(t => <div key={t.id} className={`animate-slide-up rounded-xl px-3 py-2 text-sm shadow-md ${t.kind === "error" ? "bg-danger text-white" : t.kind === "success" ? "bg-accent/90 text-white" : "bg-panel/90 text-foreground ring-1 ring-border/50"}`}>{t.text}</div>)}
         </div>
       )}
 
@@ -369,20 +370,20 @@ function MobileWorkspaceBar({ onMenu }: { onMenu: () => void }) {
   return (
     <div className="bb-mobile-bar flex h-12 shrink-0 items-center gap-2 bg-panel px-3 lg:hidden">
       <button className="rounded-lg p-2 text-muted hover:bg-surface hover:text-foreground" onClick={onMenu} aria-label="Open navigation">
-        <svg className="size-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7h16M4 12h16M4 17h16" /></svg>
+        <Menu className="size-5" aria-hidden="true" />
       </button>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{title}</div>
-        <div className="text-[10px] text-muted/55">{w.jobs.filter((job) => job.status === "pending").length ? "Processing queue active" : "Saved workspace"}</div>
+        <div className="text-[10px] text-muted-soft">{w.jobs.filter((job) => job.status === "pending").length ? "Processing queue active" : "Saved workspace"}</div>
       </div>
       <button className="rounded-lg p-2 text-muted hover:bg-surface hover:text-foreground" onClick={() => w.setGraphOpen(!w.graphOpen)} aria-label="Toggle graph">
-        <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M17 7h.01M12 17h.01M7 7l5 10m5-10-5 10m-5-10h10" /></svg>
+        <Network className="size-4" aria-hidden="true" />
       </button>
       <button className="rounded-lg p-2 text-muted hover:bg-surface hover:text-foreground" onClick={() => w.setGuideOpen(true)} aria-label="Open guide">
-        <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.25 9a3.75 3.75 0 117.05 1.79c-.89.52-1.55 1.16-1.55 2.21m-1.5 3.75h.01M12 21a9 9 0 100-18 9 9 0 000 18z" /></svg>
+        <CircleHelp className="size-4" aria-hidden="true" />
       </button>
       <button className="rounded-lg p-2 text-muted hover:bg-surface hover:text-foreground" onClick={() => w.setSettingsOpen(true)} aria-label="Open settings">
-        <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 001.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+        <Settings className="size-4" aria-hidden="true" />
       </button>
     </div>
   );

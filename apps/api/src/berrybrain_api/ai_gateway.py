@@ -19,12 +19,15 @@ from sqlalchemy.orm import Session
 from berrybrain_api import __version__
 from berrybrain_api.ai_configuration import (
     PROVIDERS,
+    background_route,
     is_gemini_endpoint_url,
     load_configuration,
     provider_api_key,
     provider_endpoint,
 )
+from berrybrain_api.ai_usage import collect_usage, record_response_usage
 from berrybrain_api.cloud_compat import cloud_chat_options
+from berrybrain_api.config import get_settings
 from berrybrain_api.model_invocation_service import (
     finish_model_invocation,
     start_model_invocation,
@@ -63,6 +66,9 @@ UNTRUSTED_CONTENT_POLICY = (
 )
 
 _MAX_PROVIDER_ATTEMPTS = 3
+# Portuguese text and JSON use 3 to 4 characters per token.
+_MIN_CHARACTERS_PER_TOKEN = 3
+_MAX_OLLAMA_CONTEXT = 32_768
 _MAX_INLINE_RETRY_DELAY_SECONDS = 2.0
 _CIRCUIT_FAILURE_THRESHOLD = 3
 _CIRCUIT_COOLDOWN_SECONDS = 30.0
@@ -157,6 +163,7 @@ def get_ai_config(session: Session) -> dict[str, str]:
                 "true" if configuration.mode == "cloud" else "false"
             ),
             "configuration_fingerprint": configuration.configuration_fingerprint,
+            **background_route(configuration),
         }
     return {
         "provider": values.get("graph_ai_provider") or values.get("ai_provider", ""),
@@ -201,13 +208,15 @@ async def generate_graph_answer(
     config: dict[str, str],
     prompt: str,
     system: str,
-    timeout: int = 90,
+    timeout: int | None = None,
     max_tokens: int = 4096,
     session: Session | None = None,
     prompt_version: str = "graph-infer.v1",
     correlation_id: str = "",
 ) -> dict[str, Any]:
+    """Call the configured chat model. No ``timeout`` means the usual limit."""
     started = perf_counter()
+    call_timeout = generation_timeout(config, 90) if timeout is None else timeout
     fallback_config = _main_fallback_config(config)
     try:
         decision = _route(config, ModelCapability.GRAPH_INFERENCE)
@@ -239,51 +248,45 @@ async def generate_graph_answer(
     )
     attempts = [0]
     circuit_key = _circuit_key(config, decision, ModelCapability.GRAPH_INFERENCE)
-    try:
-        if decision.remote:
+    with collect_usage() as usage:
+        failure: BaseException | None = None
+        try:
             result = await _to_thread(
                 _invoke_provider,
                 circuit_key,
                 attempts,
-                _cloud_json,
+                _cloud_json if decision.remote else _ollama_json,
                 config,
                 prompt,
                 f"{UNTRUSTED_CONTENT_POLICY}\n\n{system}",
-                timeout,
+                call_timeout,
                 max_tokens,
                 max_attempts=1 if fallback_config else _MAX_PROVIDER_ATTEMPTS,
+                # A local model that is too slow would start the same work again.
+                retry_timeouts=decision.remote,
             )
-        else:
-            result = await _to_thread(
-                _invoke_provider,
-                circuit_key,
-                attempts,
-                _ollama_json,
-                config,
-                prompt,
-                f"{UNTRUSTED_CONTENT_POLICY}\n\n{system}",
-                timeout,
-                max_tokens,
-                max_attempts=1 if fallback_config else _MAX_PROVIDER_ATTEMPTS,
-            )
-    except asyncio.CancelledError as exc:
+        except (Exception, asyncio.CancelledError) as exc:
+            failure = exc
+    if isinstance(failure, asyncio.CancelledError):
         finish_model_invocation(
             handle,
             status="cancelled",
             latency_ms=_elapsed_ms(started),
             attempt_count=attempts[0],
-            error=exc,
+            error=failure,
+            usage=usage,
         )
-        raise
-    except Exception as exc:
+        raise failure
+    if failure is not None:
         finish_model_invocation(
             handle,
             status="failed",
             latency_ms=_elapsed_ms(started),
             attempt_count=attempts[0],
-            error=exc,
+            error=failure,
+            usage=usage,
         )
-        if fallback_config and _fallback_eligible_failure(exc):
+        if fallback_config and _fallback_eligible_failure(failure):
             fallback_result = await generate_graph_answer(
                 fallback_config,
                 prompt,
@@ -302,18 +305,50 @@ async def generate_graph_answer(
                 or fallback_config.get("ollama_model")
                 or "",
                 "fallback": True,
-                "reason": _fallback_reason(exc),
+                "reason": _fallback_reason(failure),
             }
             return fallback_result
-        raise
+        raise failure
     finish_model_invocation(
         handle,
         status="completed",
         latency_ms=_elapsed_ms(started),
         output_units=len(json.dumps(result, ensure_ascii=False)),
         attempt_count=attempts[0],
+        usage=usage,
     )
     return result
+
+
+def generation_timeout(config: dict[str, str], cloud_seconds: int) -> int:
+    """Seconds to wait: a local model reads a long prompt for minutes."""
+    if config.get("provider") == "local":
+        return max(cloud_seconds, get_settings().local_ai_timeout)
+    return cloud_seconds
+
+
+def background_generation_config(config: dict[str, str]) -> dict[str, str]:
+    """Route background work to the optional local model, when there is one.
+
+    It has no cloud fallback: a local model that is off must not start to cost.
+    """
+    if config.get("background_generation") != "true":
+        return config
+    return _local_background_config(config)
+
+
+def _local_background_config(config: dict[str, str]) -> dict[str, str]:
+    return {
+        **{
+            key: value
+            for key, value in config.items()
+            if not key.startswith("fallback_")
+        },
+        "provider": "local",
+        "cloud_model": "",
+        "ollama_base_url": config.get("background_base_url", ""),
+        "ollama_model": config.get("background_model", ""),
+    }
 
 
 def generate_query_embedding(
@@ -361,42 +396,34 @@ def generate_query_embedding(
     )
     attempts = [0]
     circuit_key = _circuit_key(config, decision, ModelCapability.EMBEDDING)
-    try:
-        if decision.remote:
+    with collect_usage() as usage:
+        try:
             result = _invoke_provider(
                 circuit_key,
                 attempts,
-                _cloud_embedding,
+                _cloud_embedding if decision.remote else _ollama_embedding,
                 config,
                 decision.model,
                 text,
                 timeout,
             )
-        else:
-            result = _invoke_provider(
-                circuit_key,
-                attempts,
-                _ollama_embedding,
-                config,
-                decision.model,
-                text,
-                timeout,
+        except Exception as exc:
+            finish_model_invocation(
+                handle,
+                status="failed",
+                latency_ms=_elapsed_ms(started),
+                attempt_count=attempts[0],
+                error=exc,
+                usage=usage,
             )
-    except Exception as exc:
-        finish_model_invocation(
-            handle,
-            status="failed",
-            latency_ms=_elapsed_ms(started),
-            attempt_count=attempts[0],
-            error=exc,
-        )
-        raise
+            raise
     finish_model_invocation(
         handle,
         status="completed",
         latency_ms=_elapsed_ms(started),
         output_units=len(result),
         attempt_count=attempts[0],
+        usage=usage,
     )
     return result
 
@@ -513,6 +540,7 @@ def _invoke_provider(
     function: Callable[..., _R],
     *args: Any,
     max_attempts: int = _MAX_PROVIDER_ATTEMPTS,
+    retry_timeouts: bool = True,
     **kwargs: Any,
 ) -> _R:
     _assert_circuit_available(circuit_key)
@@ -525,9 +553,13 @@ def _invoke_provider(
             if not _is_transient_provider_error(exc):
                 raise
             retry_after = getattr(exc, "retry_after_seconds", None)
-            if attempt >= max_attempts or (
-                isinstance(retry_after, int | float)
-                and retry_after > _MAX_INLINE_RETRY_DELAY_SECONDS
+            if (
+                attempt >= max_attempts
+                or (not retry_timeouts and isinstance(exc, TimeoutError))
+                or (
+                    isinstance(retry_after, int | float)
+                    and retry_after > _MAX_INLINE_RETRY_DELAY_SECONDS
+                )
             ):
                 _record_circuit_failure(circuit_key)
                 raise
@@ -682,7 +714,9 @@ def check_router_status(config: dict[str, str]) -> dict[str, Any]:
     status: dict[str, Any] = {}
     for name, capability, embedding in capabilities:
         route_config = dict(config)
-        if name == "judge":
+        if name == "judge" and config.get("background_judge") == "true":
+            route_config = _local_background_config(route_config)
+        elif name == "judge":
             provider = route_config.get("judge_provider") or route_config.get(
                 "provider"
             )
@@ -788,6 +822,7 @@ def _cloud_embedding(
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
+    record_response_usage(payload)
     return payload["data"][0]["embedding"]
 
 
@@ -813,6 +848,7 @@ def _ollama_embedding(
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
+    record_response_usage(payload)
     if payload.get("embeddings"):
         return payload["embeddings"][0]
     return payload.get("embedding", [])
@@ -897,6 +933,7 @@ def _cloud_json(
         raise GraphAIUnavailable(
             f"The AI provider returned HTTP {error.code}."
         ) from error
+    record_response_usage(payload)
     raw = payload["choices"][0]["message"]["content"]
     return _loads_json_object(raw)
 
@@ -921,7 +958,7 @@ def _ollama_json(
                 "system": system,
                 "stream": False,
                 "format": "json",
-                "options": {"num_predict": max_tokens},
+                **ollama_request_options(len(prompt) + len(system), max_tokens),
             }
         ).encode("utf-8"),
         headers={"Content-Type": "application/json"},
@@ -933,6 +970,13 @@ def _ollama_json(
     except urllib.error.HTTPError as error:
         if error.code in {400, 404, 410}:
             detail = error.read(4096).decode("utf-8", errors="replace")
+            if re.search(r"exceeds? the (?:available )?context", detail, re.IGNORECASE):
+                raise GraphAIUnavailable(
+                    "This request is longer than the context of the local model. "
+                    "Use a model with a larger context or raise "
+                    "BERRYBRAIN_OLLAMA_NUM_CTX.",
+                    failure_kind="context_too_long",
+                ) from error
             if re.search(
                 r"\bmodel\b.{0,120}\b(?:not found|does not exist|unavailable)\b",
                 detail,
@@ -943,8 +987,27 @@ def _ollama_json(
                     failure_kind="model_unavailable",
                 ) from error
         raise
+    record_response_usage(payload)
     raw = payload.get("response", "{}")
     return _loads_json_object(raw)
+
+
+def ollama_request_options(prompt_characters: int, max_tokens: int) -> dict[str, Any]:
+    """Context size for this prompt, and an error instead of a silent cut.
+
+    Ollama reloads the model when ``num_ctx`` changes, so it grows in powers of
+    two from the configured size, and only for a prompt that needs it.
+    """
+    needed = prompt_characters // _MIN_CHARACTERS_PER_TOKEN + max_tokens
+    num_ctx = get_settings().ollama_num_ctx
+    while num_ctx < needed and num_ctx < _MAX_OLLAMA_CONTEXT:
+        num_ctx *= 2
+    return {
+        "truncate": False,
+        # Reasoning text would use the answer's tokens and minutes of CPU.
+        "think": False,
+        "options": {"num_predict": max_tokens, "num_ctx": num_ctx},
+    }
 
 
 async def _to_thread(func, *args, **kwargs):

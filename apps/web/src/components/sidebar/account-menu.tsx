@@ -99,7 +99,7 @@ export function AccountMenu() {
             <button className="block w-full px-3 py-2 text-left text-foreground hover:bg-surface" onClick={() => logout("/login")}>
               Switch account
             </button>
-            <button className="block w-full px-3 py-2 text-left text-red-400 hover:bg-surface" onClick={() => logout("/")}>
+            <button className="block w-full px-3 py-2 text-left text-danger hover:bg-surface" onClick={() => logout("/")}>
               Sign out
             </button>
           </div>

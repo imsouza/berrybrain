@@ -85,6 +85,7 @@ option {
   background-color: var(--color-panel);
 }
 button { cursor: pointer; }
+input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--color-accent); }
 
 *:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--color-accent) 50%, transparent);
@@ -130,6 +131,11 @@ button { cursor: pointer; }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-muted); }
 
 textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
+
+/* The word "Brain" of the logo is dark: each theme shows its own version. */
+.bb-logo-dark,
+[data-theme="dark"] .bb-logo-light { display: none; }
+[data-theme="dark"] .bb-logo-dark { display: block; }
 
 /* BerryBrain visual language: warm, quiet surfaces with color reserved for intent. */
 .bb-card {
@@ -283,6 +289,13 @@ textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
   color: var(--color-muted);
 }
 
+.bb-segmented button:not(:has(svg)) {
+  width: auto;
+  padding: 0 0.625rem;
+  font-size: 0.75rem;
+}
+
+.bb-segmented button[aria-pressed="true"],
 .bb-segmented button.is-active {
   background: var(--color-panel);
   color: var(--color-accent);
@@ -583,3 +596,67 @@ textarea::placeholder { color: var(--color-muted); opacity: 0.4; }
 .bb-docs-prose table { margin: 1.5rem 0; font-size: 0.875rem; }
 .bb-docs-prose th, .bb-docs-prose td { padding: 10px 14px; line-height: 1.6; }
 .bb-docs-prose td { color: var(--color-muted); }
+
+/* Live agents: pixel sprites that move in steps, like an old game. */
+:root { --bb-sprite-line: #2B2420; }
+[data-theme="dark"] { --bb-sprite-line: #CFC7BC; }
+
+.bb-agent { overflow: hidden; transition: border-color var(--motion-base) ease; }
+.bb-agent--working { border-color: color-mix(in srgb, var(--color-success) 60%, var(--color-border)); }
+
+.bb-agent-stage {
+  position: relative;
+  display: grid;
+  height: 84px;
+  place-items: end center;
+  border-bottom: 2px solid var(--color-border);
+  background: var(--color-panel);
+}
+.bb-agent--working .bb-agent-stage { border-bottom-color: var(--color-success); }
+
+.bb-agent-done {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  border-radius: 999px;
+  background: var(--color-success-soft);
+  color: var(--color-foreground);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 8px;
+  animation: fade-in 0.2s ease-out;
+}
+
+.bb-sprite { display: block; width: 104px; height: 72px; overflow: visible; }
+.bb-sprite-shadow { fill: color-mix(in srgb, var(--color-foreground) 14%, transparent); }
+.bb-sprite-closed { opacity: 0; }
+.bb-sprite[data-state="offline"] { filter: grayscale(1); opacity: 0.5; }
+.bb-sprite[data-state="paused"] { filter: saturate(0.6); }
+
+@keyframes bb-sprite-bob { 0%, 49.9% { transform: translateY(0); } 50%, 100% { transform: translateY(1px); } }
+@keyframes bb-sprite-step { 0%, 49.9% { transform: translateY(0); } 50%, 100% { transform: translateY(-1px); } }
+@keyframes bb-sprite-tool { 0%, 24.9%, 50%, 74.9% { transform: translateY(0); } 25%, 49.9% { transform: translate(-1px, -1px); } 75%, 100% { transform: translate(-1px, 1px); } }
+@keyframes bb-sprite-hide { 0%, 94.9% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes bb-sprite-show { 0%, 94.9% { opacity: 0; } 95%, 100% { opacity: 1; } }
+@keyframes bb-sprite-dot { 0%, 33% { opacity: 0.2; } 34%, 100% { opacity: 1; } }
+@keyframes bb-sprite-jump { 0%, 100% { transform: translateY(0); } 25%, 60% { transform: translateY(-3px); } }
+
+.bb-sprite-open { animation: bb-sprite-hide 4.2s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite-closed { animation: bb-sprite-show 4.2s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite[data-state="idle"] .bb-sprite-body { animation: bb-sprite-bob 2.6s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite[data-state="waiting"] .bb-sprite-body { animation: bb-sprite-bob 1.4s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite[data-state="paused"] .bb-sprite-body { animation: bb-sprite-bob 3.4s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite[data-state="paused"] .bb-sprite-sleep { animation: bb-sprite-dot 2.2s linear infinite; }
+.bb-sprite[data-state="working"] .bb-sprite-body { animation: bb-sprite-bob 0.56s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite[data-state="working"] .bb-sprite-foot--left { animation: bb-sprite-step 0.56s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite[data-state="working"] .bb-sprite-foot--right { animation: bb-sprite-step 0.56s linear calc(var(--bb-sprite-offset, 0s) - 0.28s) infinite; }
+.bb-sprite[data-state="working"] .bb-sprite-tool { animation: bb-sprite-tool 1.12s linear var(--bb-sprite-offset, 0s) infinite; }
+.bb-sprite-sparks rect { animation: bb-sprite-dot 0.9s linear infinite; }
+.bb-sprite-dots rect { animation: bb-sprite-dot 1.8s linear infinite; }
+.bb-sprite-sparks rect:nth-child(2), .bb-sprite-dots rect:nth-child(2) { animation-delay: -0.6s; }
+.bb-sprite-sparks rect:nth-child(3), .bb-sprite-dots rect:nth-child(3) { animation-delay: -0.3s; }
+.bb-sprite.bb-sprite--finished .bb-sprite-body { animation: bb-sprite-jump 0.5s steps(3) 3; }
+/* Agents that do the same thing must not move like one machine. */
+.bb-agent:nth-child(2n) { --bb-sprite-offset: -0.37s; }
+.bb-agent:nth-child(3n) { --bb-sprite-offset: -1.9s; }
+.bb-agent:nth-child(4n) { --bb-sprite-offset: -2.7s; }

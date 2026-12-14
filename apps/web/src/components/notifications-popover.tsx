@@ -88,7 +88,7 @@ export function NotificationsPopover({ open, onClose, apiUrl }: Props) {
         <div className="flex items-center justify-between px-4 py-3 border-b border-border/35">
           <h2 className="text-sm font-semibold">Alerts <span className="text-xs text-muted">{unreadCount} unread</span></h2>
           <button
-            className="rounded-lg p-1.5 text-muted transition hover:bg-black/5 hover:text-foreground"
+            className="rounded-lg p-1.5 text-muted transition hover:bg-surface hover:text-foreground"
             onClick={onClose}
             aria-label="Close"
           >
@@ -100,9 +100,9 @@ export function NotificationsPopover({ open, onClose, apiUrl }: Props) {
 
         <div className="flex-1 overflow-y-auto">
           {loading ? (
-            <div className="p-4 text-center text-xs text-muted/55">Loading...</div>
+            <div className="p-4 text-center text-xs text-muted-soft">Loading...</div>
           ) : alerts.length === 0 ? (
-            <div className="p-4 text-center text-xs text-muted/55">All clear.</div>
+            <div className="p-4 text-center text-xs text-muted-soft">All clear.</div>
           ) : (
             <div className="space-y-1 p-2">
               {alerts.map((a, i) => (
@@ -112,7 +112,7 @@ export function NotificationsPopover({ open, onClose, apiUrl }: Props) {
                   onClick={() => handleAction(a)}
                 >
                   <div className="text-xs font-medium">{a.title}</div>
-                  <div className="mt-0.5 text-xs text-muted/60">{a.description}</div>
+                  <div className="mt-0.5 text-xs text-muted-soft">{a.description}</div>
                   <div className="mt-1 text-[10px] text-accent font-medium">{a.action} →</div>
                 </button>
               ))}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import uuid4
@@ -713,7 +714,9 @@ def claim_next_job(
     stale_after_minutes: int = 30,
     claimed_by: str = "api-worker",
     lease_minutes: int = 30,
+    excluded_types: Collection[str] = (),
 ) -> JobRecord | None:
+    """Claim the oldest job that can run; ``excluded_types`` stay in the queue."""
     recover_stale_running_jobs(session, stale_after_minutes)
     from berrybrain_api.job_recovery import recover_exhausted_jobs
 
@@ -725,6 +728,7 @@ def claim_next_job(
             .where(
                 JobRecord.status == PENDING,
                 JobRecord.attempts < JobRecord.max_attempts,
+                JobRecord.type.not_in(excluded_types),
             )
             .order_by(JobRecord.created_at.asc(), JobRecord.id.asc())
             .limit(500)

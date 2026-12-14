@@ -10,6 +10,7 @@ import { VoicePromptButton } from "@/components/voice-prompt-button";
 import { ThemedProgressBar } from "./themed-progress-bar";
 import { CircleHelp, ExternalLink } from "lucide-react";
 import { currentWorkspaceReadScope, readResource } from "@/lib/read-resource";
+import { LiveAgents } from "@/components/agents/live-agents";
 import { WorkspaceCharts } from "./workspace-charts";
 
 type StatusKind = "running" | "completed" | "failed" | "offline" | "queued" | "waiting_provider";
@@ -298,7 +299,15 @@ export function HomeView() {
           />
         )}
 
-        <StatsGrid summary={summary} />
+        <Section title="Agents" className="mt-8">
+          <LiveAgents apiUrl={w.api} onOpenNote={(path) => void w.openNote(path)} />
+        </Section>
+
+        {summary.needsAttention.length > 0 && <div className="mt-8">
+          <NeedsAttentionCard items={summary.needsAttention} onOpenMonitor={() => w.setMonitorOpen(true)} />
+        </div>}
+
+        <StatsGrid summary={summary} apiUrl={w.api} onOpenUsage={() => w.setMonitorOpen(true, "usage")} />
 
         <section className="mt-8 rounded-xl border border-border bg-panel p-5 sm:p-6" aria-label="Operational workspace">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-border/70 pb-4">
@@ -306,7 +315,10 @@ export function HomeView() {
               <h2 className="text-sm font-semibold text-foreground">Knowledge operations</h2>
               <p className="mt-1 text-xs text-muted">Live processing, new relationships, and recent system decisions.</p>
             </div>
-            <button className="bb-action h-8 px-3 text-xs font-medium" onClick={() => w.setMonitorOpen(true)}>{t("monitor")}</button>
+            <div className="flex gap-2">
+              <button className="bb-action h-8 px-3 text-xs font-medium" title="Look for new and changed Markdown files" onClick={w.scanVault}>{t("scanVault")}</button>
+              <button className="bb-action h-8 px-3 text-xs font-medium" onClick={() => w.setMonitorOpen(true)}>{t("monitor")}</button>
+            </div>
           </div>
           <div className="mb-5 flex flex-wrap gap-2" aria-label="Knowledge operations views">
             {([
@@ -324,11 +336,6 @@ export function HomeView() {
           </div>
         </section>
 
-        {summary.needsAttention.length > 0 && <div className="mt-8 border-b border-border pb-8">
-          <NeedsAttentionCard items={summary.needsAttention} onOpenMonitor={() => w.setMonitorOpen(true)} />
-        </div>}
-
-        <div className="mt-8 flex justify-end"><button className="bb-action h-9 px-3.5 text-xs font-medium text-foreground" onClick={w.scanVault}>{t("scanVault")}</button></div>
       </div>
     </div>
   );
@@ -435,7 +442,7 @@ function HomeHeader({
         <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-xs text-muted ring-1 ring-border">
           <StatusBadge label={providerStatus} status={providerTone} />
         </span>
-        <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-xs text-muted ring-1 ring-border">{tf("activeJobsCount", { count: summary.status.activeJobs })} · {tf("queuedCount", { count: summary.status.pendingJobs })}</span>
+        <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-xs text-muted ring-1 ring-border">{quantity(summary.status.activeJobs, "active job")} · {tf("queuedCount", { count: summary.status.pendingJobs.toLocaleString() })}</span>
         {summary.status.lastProcessingAt && (
           <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-xs text-muted ring-1 ring-border">{t("lastProcessing")} {formatTime(summary.status.lastProcessingAt)}</span>
         )}
@@ -501,7 +508,6 @@ function ComposeCard({ noNotes, value, disabled, onChange, onSubmit, onCreateEmp
       </div>
       <textarea
         aria-label={t("quickNoteLabel")}
-        autoFocus
         className="min-h-36 w-full resize-none bg-transparent text-sm leading-7 outline-none placeholder:text-muted"
         disabled={disabled}
         maxLength={QUICK_NOTE_MAX_LENGTH}
@@ -539,40 +545,40 @@ function ComposeCard({ noNotes, value, disabled, onChange, onSubmit, onCreateEmp
 
 function AutopilotProgressCard({ summary, status, onOpenMonitor }: { summary: HomeSummary; status: StatusKind; onOpenMonitor: () => void }) {
   const running = status === "running";
-  const waiting = status === "waiting_provider" || status === "queued";
   const etaCandidates = [
     summary.progress.estimatedRemainingSecondsP50,
     summary.progress.estimatedRemainingSeconds,
   ].filter((value): value is number => typeof value === "number");
   const eta = etaCandidates.length ? Math.max(...etaCandidates) : null;
   const etaP95 = summary.progress.estimatedRemainingSecondsP95;
-  const progressDescription = summary.progress.mode === "indeterminate"
+  const progressDescription = status === "offline"
+    ? "Waiting for the Worker"
+    : summary.progress.mode === "indeterminate"
     ? eta != null
       ? `${formatEtaRange(eta, etaP95)} until knowledge is up to date`
       : "Estimating the current queue"
     : "Knowledge maintenance is up to date";
   return (
-    <button className="bb-card bb-card--interactive h-full w-full p-5 text-left sm:p-6" onClick={onOpenMonitor}>
+    <button className="bb-card bb-card--interactive flex h-full w-full flex-col items-stretch justify-start p-5 text-left sm:p-6" onClick={onOpenMonitor}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="text-sm font-semibold">{status === "completed" ? t("autopilotUpToDate") : t("autopilotProcessing")}</div>
+          <div className="text-sm font-semibold">{AUTOPILOT_TITLES[status]}</div>
           <p className="mt-1 text-xs text-muted">
-            {tf("activeJobsCount", { count: summary.progress.active })} · {tf("queuedCount", { count: summary.progress.pending })}
+            {quantity(summary.progress.active, "active job")} · {tf("queuedCount", { count: summary.progress.pending.toLocaleString() })}
             {(summary.progress.remainingTasks || 0) > summary.progress.active + summary.progress.pending && ` · ${summary.progress.remainingTasks} maintenance tasks remaining`}
           </p>
         </div>
-        <span className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-muted">{summary.progress.currentStep}</span>
       </div>
       <div className="mt-4">
         <ThemedProgressBar
           value={summary.progress.percent}
-          indeterminate={summary.progress.mode === "indeterminate" || waiting}
+          indeterminate={status === "running"}
           status={status}
           description={progressDescription}
         />
       </div>
       <div className="mt-4 grid gap-3 text-xs text-muted sm:grid-cols-2">
-        <div><span className="font-medium text-foreground">{t("currentStep")}:</span> {summary.progress.currentStep}</div>
+        <div><span className="font-medium text-foreground">{running ? t("currentStep") : "Next step"}:</span> {summary.progress.currentStep}</div>
         <div><span className="font-medium text-foreground">{t("lastResult")}:</span> {summary.progress.lastResult}</div>
       </div>
       {running && <div className="mt-3 text-xs text-muted">{t("clickForJobDetails")}</div>}
@@ -580,10 +586,19 @@ function AutopilotProgressCard({ summary, status, onOpenMonitor }: { summary: Ho
   );
 }
 
+const AUTOPILOT_TITLES: Record<StatusKind, string> = {
+  completed: t("autopilotUpToDate"),
+  running: t("autopilotProcessing"),
+  queued: "Autopilot has work in the queue",
+  waiting_provider: "Autopilot waits for the AI provider",
+  offline: "Autopilot is offline",
+  failed: "Autopilot needs attention",
+};
+
 function ActiveJobsPanel({ jobs, pipelineProgress, onOpenMonitor }: { jobs: ActiveJob[]; pipelineProgress: { notePath: string; completed: number; total: number; percent: number; currentStep?: string | null; estimatedRemainingSeconds?: number | null; estimatedRemainingSecondsP95?: number | null; graphState?: string }[]; onOpenMonitor: () => void }) {
   const progressByPath = new Map(pipelineProgress.map((p) => [p.notePath, p]));
   return (
-    <Section title={t("processingNow")}>
+    <Section title="Running jobs">
       {jobs.length === 0 ? (
         <EmptyState title={t("allReady")} text={t("noActiveTasks")} />
       ) : (
@@ -638,18 +653,25 @@ function NeedsAttentionCard({ items, onOpenMonitor }: { items: AttentionItem[]; 
   );
 }
 
-function StatsGrid({ summary }: { summary: HomeSummary }) {
+const quantity = (value: number, one: string, many = `${one}s`) => `${value.toLocaleString()} ${value === 1 ? one : many}`;
+
+/** Only what there is to say: "+0 today" is not news. */
+function details(...parts: Array<[value: number, text: string]>): string {
+  return parts.filter(([value]) => value > 0).map(([, text]) => text).join(" · ");
+}
+
+function StatsGrid({ summary, apiUrl, onOpenUsage }: { summary: HomeSummary; apiUrl: string; onOpenUsage: () => void }) {
   const s = summary.stats;
   return (
     <Section title={t("stats")} className="mt-8">
       <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard label={t("notes")} value={s.notes.total} detail={`+${s.notes.createdToday} ${t("oneCreatedToday")} · ${s.notes.unassimilated} ${t("notAssimilated")}`} />
-        <StatCard label={t("connections")} value={s.connections.total} detail={`${s.connections.createdToday} ${t("newConnections")}`} />
-        <StatCard label={t("concepts")} value={s.concepts.total} detail={`${s.concepts.newToday} ${t("newToday")} · ${s.concepts.withoutPermanentNote} ${t("withoutNote")}`} />
-        <StatCard label={t("jobs")} value={s.jobs.total} detail={`${s.jobs.pending} ${t("pending")} · ${tf("activeJobsCount", { count: s.jobs.active })} · ${s.jobs.failed} ${t("errors")}`} />
-        <StatCard label={providerLabel(s.ai.provider)} value={s.ai.model ? "Configured" : "Not configured"} detail={`${s.ai.embeddings} ${t("embeddings")} · ${s.ai.metadata} ${t("metadata")}`} />
+        <StatCard label={t("notes")} value={s.notes.total} detail={details([s.notes.createdToday, `${s.notes.createdToday} new today`], [s.notes.unassimilated, `${s.notes.unassimilated} still to process`]) || "All in the graph"} />
+        <StatCard label={t("connections")} value={s.connections.total} detail={details([s.connections.createdToday, `${s.connections.createdToday.toLocaleString()} new today`]) || "No new ones today"} />
+        <StatCard label={t("concepts")} value={s.concepts.total} detail={details([s.concepts.newToday, `${s.concepts.newToday.toLocaleString()} new today`], [s.concepts.withoutPermanentNote, `${s.concepts.withoutPermanentNote.toLocaleString()} without a note`]) || "All have a note"} />
+        <StatCard label="Jobs today" value={s.jobs.completedToday || 0} detail={details([s.jobs.active, `${s.jobs.active.toLocaleString()} running`], [s.jobs.pending, `${s.jobs.pending.toLocaleString()} in queue`]) || "Queue is empty"} />
+        <StatCard label="Search index" value={s.ai.embeddings} detail={s.ai.model ? `${providerLabel(s.ai.provider)} · ${s.ai.model.split("/").pop()}` : "AI is not configured"} />
       </div>
-      <WorkspaceCharts stats={s} />
+      <WorkspaceCharts stats={s} apiUrl={apiUrl} onOpenUsage={onOpenUsage} />
     </Section>
   );
 }
@@ -741,9 +763,9 @@ function Section({ title, children, className = "", elevated = false }: { title:
 function StatCard({ label, value, detail }: { label: string; value: number | string; detail?: string }) {
   return (
     <div className="bb-subcard h-full px-4 py-3.5 text-left">
-      <div className="text-2xl font-semibold tabular-nums text-foreground">{value}</div>
+      <div className="text-2xl font-semibold tabular-nums text-foreground">{typeof value === "number" ? value.toLocaleString() : value}</div>
       <div className="mt-0.5 text-xs font-semibold uppercase text-muted">{label}</div>
-      {detail && <div className="mt-2 text-xs leading-5 text-muted">{detail}</div>}
+      {detail && <div className="mt-2 truncate text-xs leading-5 text-muted" title={detail}>{detail}</div>}
     </div>
   );
 }

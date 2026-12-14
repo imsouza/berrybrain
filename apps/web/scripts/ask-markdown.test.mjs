@@ -12,9 +12,11 @@ const source = readFileSync(new URL("../src/components/ask-markdown.tsx", import
   .replace('import "katex/dist/katex.min.css";', "");
 const workspaceStub = `data:text/javascript;base64,${Buffer.from('export const appPath = (path) => `/berrybrain${path}`;').toString("base64")}`;
 const mermaidStub = `data:text/javascript;base64,${Buffer.from('export const MermaidDiagram = ({ source }) => `Mermaid diagram:${source}`;').toString("base64")}`;
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText.replace(/from "([^"]+)"/g, (_, name) => `from ${JSON.stringify(name === "@/contexts/workspace-context" ? workspaceStub : name === "./editor/mermaid-diagram" ? mermaidStub : pathToFileURL(require.resolve(name)).href)}`);
+const compilerOptions = { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
+const references = ts.transpileModule(readFileSync(new URL("../src/components/ask-references.ts", import.meta.url), "utf8"), { compilerOptions })
+  .outputText.replace("@/contexts/workspace-context", workspaceStub);
+const referencesModule = `data:text/javascript;base64,${Buffer.from(references).toString("base64")}`;
+const compiled = ts.transpileModule(source, { compilerOptions }).outputText.replace(/from "([^"]+)"/g, (_, name) => `from ${JSON.stringify(name === "./ask-references" ? referencesModule : name === "./editor/mermaid-diagram" ? mermaidStub : pathToFileURL(require.resolve(name)).href)}`);
 const { AskMarkdown } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const render = (content, references = []) => renderToStaticMarkup(React.createElement(AskMarkdown, { content, references }));
 

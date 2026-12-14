@@ -29,7 +29,7 @@ export function ThemedProgressBar({
       {(label || description) && (
         <div className="flex items-center justify-between gap-3 text-xs">
           <span className="font-medium">{label}</span>
-          {description && <span className="text-muted/55">{description}</span>}
+          {description && <span className="text-muted-soft">{description}</span>}
         </div>
       )}
       <div className={`${height} overflow-hidden rounded-full bg-[var(--color-accent-muted)] ring-1 ring-border/40`}>

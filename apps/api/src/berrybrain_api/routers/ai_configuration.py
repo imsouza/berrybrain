@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
@@ -29,6 +29,7 @@ from berrybrain_api.ai_configuration import (
     JudgeSlot,
     ModelSlot,
     configuration_gate,
+    default_ollama_url,
     detect_provider_from_key_or_url,
     is_gemini_endpoint_url,
     load_configuration,
@@ -40,12 +41,23 @@ from berrybrain_api.ai_configuration import (
     save_configuration,
     save_provider_credentials,
 )
+from berrybrain_api.ai_gateway import ollama_request_options
+from berrybrain_api.ai_usage import (
+    TokenUsage,
+    save_model_prices,
+    usage_report,
+)
 from berrybrain_api.cloud_compat import cloud_chat_options
 from berrybrain_api.config import get_settings as get_app_settings
 from berrybrain_api.database import SessionLocal
+from berrybrain_api.model_invocation_service import (
+    finish_model_invocation,
+    start_model_invocation,
+)
 from berrybrain_api.models import EmbeddingRecord, NoteRecord, SettingRecord
 from berrybrain_api.security import (
     assert_csrf,
+    is_service_request,
     normalize_email,
     require_session_user,
 )
@@ -136,7 +148,9 @@ def discover_provider_models(
     provider = PROVIDERS.get(provider_id)
     if provider is None:
         raise HTTPException(status_code=404, detail="Provider not found")
-    endpoint = payload.endpoint_url.strip() or str(provider["url"])
+    endpoint = payload.endpoint_url.strip() or (
+        default_ollama_url() if provider_id == "ollama" else str(provider["url"])
+    )
     _validate_provider_endpoint(provider_id, endpoint)
     with SessionLocal() as session:
         api_key = payload.api_key.strip() or provider_api_key(session, provider_id)
@@ -156,6 +170,71 @@ def discover_provider_models(
         "capability": payload.capability,
         "models": model_results,
     }
+
+
+class ModelPricesPayload(BaseModel):
+    prices: dict[str, Any]
+
+
+class WorkerInvocationPayload(BaseModel):
+    """A model call that the worker made, reported after it ended."""
+
+    capability: Literal["graph_inference", "embedding"]
+    provider: str = Field(max_length=80)
+    model: str = Field(max_length=160)
+    task: str = Field(max_length=80)
+    remote: bool
+    succeeded: bool
+    latency_ms: int = Field(ge=0)
+    input_characters: int = Field(default=0, ge=0)
+    output_characters: int = Field(default=0, ge=0)
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+
+
+@router.get("/usage")
+def get_ai_usage(days: int = Query(30, ge=1, le=365)) -> dict[str, object]:
+    with SessionLocal() as session:
+        return usage_report(session, days=days)
+
+
+@router.post("/usage", status_code=201)
+def record_worker_invocation(
+    payload: WorkerInvocationPayload, request: Request
+) -> dict[str, str]:
+    with SessionLocal() as session:
+        if not is_service_request(session, get_app_settings(), request):
+            raise HTTPException(status_code=403, detail="Service access required")
+        handle = start_model_invocation(
+            session,
+            capability=payload.capability,
+            provider=payload.provider,
+            model=payload.model,
+            prompt_version=payload.task,
+            remote=payload.remote,
+            input_units=payload.input_characters,
+        )
+        finish_model_invocation(
+            handle,
+            status="completed" if payload.succeeded else "failed",
+            latency_ms=payload.latency_ms,
+            output_units=payload.output_characters,
+            usage=TokenUsage(
+                payload.input_tokens, payload.output_tokens, payload.cost_usd
+            ),
+        )
+    return {"status": "recorded"}
+
+
+@router.put("/prices", dependencies=[Depends(_require_admin_csrf)])
+def put_model_prices(payload: ModelPricesPayload) -> dict[str, object]:
+    with SessionLocal() as session:
+        try:
+            prices = save_model_prices(session, payload.prices)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"prices": prices}
 
 
 @router.get("/configuration")
@@ -386,6 +465,10 @@ def auto_configure(payload: AutoConfigurationPayload) -> dict[str, object]:
                 model_id=chat_model,
                 enabled=True,
             ),
+            # The owner chose and tested this one: a new cloud key does not undo it.
+            background=existing.background
+            if existing and existing.mode == resolved_mode
+            else None,
             capability_snapshot=capabilities,
         )
         if not payload.save:
@@ -822,6 +905,14 @@ def _auto_resolve_configuration(
                     )
                 }
             )
+        elif slot == "background" and updated.background is not None:
+            updated = updated.model_copy(
+                update={
+                    "background": updated.background.model_copy(
+                        update={"model_id": replacement_model}
+                    )
+                }
+            )
 
     return updated, slot_capabilities, auto_resolved
 
@@ -958,6 +1049,15 @@ def _slot_specs(
                 "chat",
             ),
         )
+    if configuration.background is not None:
+        slots += (
+            (
+                "background",
+                configuration.background.provider_id,
+                configuration.background.model_id,
+                "chat",
+            ),
+        )
     return slots
 
 
@@ -994,7 +1094,7 @@ def _provider_contexts(
         endpoint = provider_endpoint(configuration, provider_id)
         _validate_provider_endpoint(provider_id, endpoint)
         api_key = supplied.get(provider_id) or provider_api_key(session, provider_id)
-        if configuration.mode == "cloud" and not api_key:
+        if PROVIDERS[provider_id]["mode"] == "cloud" and not api_key:
             raise HTTPException(
                 status_code=422,
                 detail={"code": "provider_key_required", "provider": provider_id},
@@ -1112,11 +1212,12 @@ def _probe_model_capability(
             "stream": False,
         }
         if provider_id == "ollama":
-            body["stream"] = False
+            body.update(ollama_request_options(0, 16))
         else:
             body.update({"temperature": 0, "max_tokens": 32 if is_gemini else 1})
             body.update(cloud_chat_options(endpoint, model))
-        timeout = 30 if is_gemini else 60
+        # The first local request also loads the model from disk.
+        timeout = 180 if provider_id == "ollama" else 30 if is_gemini else 60
     request = urllib.request.Request(
         f"{base}{path}",
         data=json.dumps(body).encode("utf-8"),
@@ -1207,7 +1308,7 @@ def _provider_endpoint(session, provider_id: str) -> str:
     if configuration:
         return provider_endpoint(configuration, provider_id)
     if provider_id == "ollama":
-        return _setting(session, "ollama_base_url") or str(PROVIDERS["ollama"]["url"])
+        return _setting(session, "ollama_base_url") or default_ollama_url()
     return str(PROVIDERS[provider_id]["url"])
 
 
@@ -1292,7 +1393,7 @@ def _probe_judge_models(
                     {"ollama_base_url": endpoint, "ollama_model": model},
                     "Return an object with probe set to true.",
                     "Return one JSON object and no prose.",
-                    8,
+                    180,
                     32,
                 )
             else:

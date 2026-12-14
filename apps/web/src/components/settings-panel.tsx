@@ -13,6 +13,8 @@ import { readCsrf } from "./public-site/user-menu";
 import { judgeSelectionIssues } from "../lib/judge-selection";
 import { SettingsLogs } from "./settings-logs";
 import { apiFetch } from "@/contexts/workspace-context";
+import { useDialog } from "@/lib/use-dialog";
+import { X } from "lucide-react";
 
 type ThemeKind = "light" | "dark";
 
@@ -158,6 +160,7 @@ type ActiveAiConfiguration = {
   embedding: { provider_id: string; model_id: string };
   judge: { provider_id: string; model_id: string };
   hipporag: { provider_id: string; model_id: string };
+  background?: { provider_id: string; model_id: string } | null;
   validated_at?: string | null;
 };
 
@@ -898,6 +901,9 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
     finally { setDiagClearing(false); }
   }
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialog(open, dialogRef, requestClose);
+
   if (!open) return null;
 
   function setActiveArea(area: SettingsArea) {
@@ -924,13 +930,13 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-8">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={requestClose} />
-      <div className="bb-card bb-card--elevated relative z-50 flex max-h-[calc(100dvh-4rem)] w-full max-w-[94vw] flex-col overflow-hidden text-foreground sm:w-[860px]" role="dialog" aria-label="Settings">
+      <div ref={dialogRef} className="bb-card bb-card--elevated relative z-50 flex max-h-[calc(100dvh-4rem)] w-full max-w-[94vw] flex-col overflow-hidden text-foreground outline-none sm:w-[860px]" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
         <div className="flex items-center justify-between border-b border-border/45 px-6 py-4">
           <div>
             <h2 className="text-base font-semibold tracking-tight">Settings</h2>
-            <p className="mt-0.5 text-xs text-muted/70">Configure appearance, editor, AI providers, and saving behavior.</p>
+            <p className="mt-0.5 text-xs text-muted-soft">Configure appearance, editor, AI providers, and saving behavior.</p>
           </div>
-          <button className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-foreground" onClick={requestClose} aria-label="Close settings">x</button>
+          <button type="button" className="bb-icon-button" onClick={requestClose} aria-label="Close settings"><X className="size-4" aria-hidden="true" /></button>
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden sm:grid-cols-[13rem_minmax(0,1fr)]">
@@ -1110,14 +1116,14 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
                     className="h-2 w-full overflow-hidden rounded-full bg-surface"
                   >
                     <div
-                      className={`h-full transition-all duration-300 ${autoConfigProgress === 100 ? "bg-emerald-600" : "bg-accent"}`}
+                      className={`h-full transition-all duration-300 ${autoConfigProgress === 100 ? "bg-success" : "bg-accent"}`}
                       style={{ width: `${autoConfigProgress}%` }}
                     />
                   </div>
                 </div>
               )}
               {autoConfigSuccess && (
-                <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700" role="status">
+                <p className="rounded-lg border border-success/40 bg-success/15 px-3 py-2 text-xs text-foreground" role="status">
                   {autoConfigSuccess}
                 </p>
               )}
@@ -1418,7 +1424,7 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-medium">{t("healthStatus")}:</span>
-                  <span className={`rounded-lg px-2 py-0.5 text-[11px] font-medium ring-1 ${diagnostics.status === "ok" ? "bg-emerald-500/10 text-emerald-600 ring-emerald-500/20" : diagnostics.status === "degraded" ? "bg-amber-500/10 text-amber-600 ring-amber-500/20" : "bg-danger/10 text-danger ring-danger/20"}`}>{diagnostics.status}</span>
+                  <span className={`rounded-lg px-2 py-0.5 text-[11px] font-medium ring-1 ${diagnostics.status === "ok" ? "bg-success/15 text-foreground ring-success/40" : diagnostics.status === "degraded" ? "bg-warning/15 text-foreground ring-warning/40" : "bg-danger/10 text-danger ring-danger/20"}`}>{diagnostics.status}</span>
                 </div>
                 {diagnostics.staleRunning.length > 0 ? (
                   <div>
@@ -1485,7 +1491,7 @@ function Section({ title, description, children }: { title: string; description:
   return (
     <section className="border-b border-border py-4 last:border-b-0">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      <p className="mt-1 text-xs text-muted/75">{description}</p>
+      <p className="mt-1 text-xs text-muted-soft">{description}</p>
       <div className="mt-4 space-y-3">{children}</div>
     </section>
   );
@@ -1506,11 +1512,11 @@ function SetupStep({ title, ready, detail }: { title: string; ready: boolean; de
     <div className="rounded-lg border border-border/60 bg-panel px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-foreground">{title}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${ready ? "bg-emerald-500/10 text-emerald-700" : "bg-amber-500/10 text-amber-700"}`}>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${ready ? "bg-success/15 text-foreground" : "bg-warning/15 text-foreground"}`}>
           {ready ? "Ready" : "Needs setup"}
         </span>
       </div>
-      <p className="mt-1 text-[11px] leading-4 text-muted/70">{detail}</p>
+      <p className="mt-1 text-[11px] leading-4 text-muted-soft">{detail}</p>
     </div>
   );
 }
@@ -1519,7 +1525,7 @@ function Field({ label, description, children }: { label: string; description?: 
   return (
     <label className="block min-w-0">
       <span className="block text-xs font-medium text-foreground">{label}</span>
-      {description && <span className="mb-1.5 mt-0.5 block break-words text-[11px] leading-4 text-muted/70">{description}</span>}
+      {description && <span className="mb-1.5 mt-0.5 block break-words text-[11px] leading-4 text-muted-soft">{description}</span>}
       {children}
     </label>
   );
@@ -1529,7 +1535,7 @@ function TextInput({ value, onChange, placeholder, type = "text" }: { value: str
   return (
     <input
       type={type}
-      className="h-9 w-full rounded-xl border border-border bg-panel px-3 text-sm text-foreground outline-none placeholder:text-muted/55 focus:border-accent"
+      className="h-9 w-full rounded-xl border border-border bg-panel px-3 text-sm text-foreground outline-none placeholder:text-muted-soft focus:border-accent"
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
@@ -1575,6 +1581,7 @@ function ActiveModelStack({ configuration }: { configuration: ActiveAiConfigurat
     ["Embeddings", configuration.embedding],
     ["Judge", configuration.judge],
     ["HippoRAG", configuration.hipporag],
+    ...(configuration.background ? [["Background", configuration.background] as const] : []),
   ] as const;
   return (
     <div className="border-y border-border py-2">
@@ -1601,9 +1608,9 @@ function ProviderConnectionStatus({ status, loading }: { status: AiProviderStatu
   if (loading) return <ReadOnlyValue value="Checking provider configuration..." />;
   if (!status) return <ReadOnlyValue value="Provider status is unavailable." />;
   const labels: Record<AiProviderStatus["state"], { title: string; description: string; tone: string }> = {
-    connected: { title: "Connected", description: "The cloud provider was verified and is enabled for the main pipeline and graph.", tone: "text-emerald-700" },
-    configured: { title: "Configured, not tested", description: "Credentials and model are saved. Test the connection before relying on cloud processing.", tone: "text-amber-700" },
-    disabled: { title: "Disabled by privacy setting", description: "Credentials are saved, but remote content processing is disabled.", tone: "text-amber-700" },
+    connected: { title: "Connected", description: "The cloud provider was verified and is enabled for the main pipeline and graph.", tone: "text-foreground" },
+    configured: { title: "Configured, not tested", description: "Credentials and model are saved. Test the connection before relying on cloud processing.", tone: "text-foreground" },
+    disabled: { title: "Disabled by privacy setting", description: "Credentials are saved, but remote content processing is disabled.", tone: "text-foreground" },
     incomplete: { title: "Setup incomplete", description: "A provider URL, API key, and model are required.", tone: "text-danger" },
     failed: { title: "Connection failed", description: status.lastError || "Test the connection and review the provider configuration.", tone: "text-danger" },
     local: { title: "Local processing selected", description: "The worker is configured to use Ollama, even if a cloud key is saved.", tone: "text-muted" },
@@ -1625,7 +1632,7 @@ function ProviderConnectionStatus({ status, loading }: { status: AiProviderStatu
         </div>
         <div className="flex flex-col items-end gap-0.5">
           {status.lastTestLatencyMs ? <span className="text-[10px] tabular-nums text-muted">{status.lastTestLatencyMs} ms</span> : null}
-          {status.lastTestAt ? <span className="text-[10px] tabular-nums text-muted/60">{new Date(status.lastTestAt).toLocaleString()}</span> : null}
+          {status.lastTestAt ? <span className="text-[10px] tabular-nums text-muted-soft">{new Date(status.lastTestAt).toLocaleString()}</span> : null}
         </div>
       </div>
       <div className="mt-3 grid gap-1 text-[10px] text-muted sm:grid-cols-2">{checks.map((check) => <span key={check}>{check}</span>)}</div>

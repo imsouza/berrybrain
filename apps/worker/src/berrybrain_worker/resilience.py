@@ -38,9 +38,15 @@ def concurrent_job_limit(settings: WorkerSettings, provider: str) -> int:
     configured = (
         settings.cloud_max_concurrent_jobs
         if provider == "cloud"
+        else settings.local_max_concurrent_jobs
+        if provider == "local"
         else settings.max_concurrent_jobs
     )
     return max(1, min(16, configured))
+
+
+class IncompleteAnswerError(Exception):
+    """The model answered without the fields that the job needs; the next try may have them."""
 
 
 def is_permanent_job_error(exc: Exception) -> bool:
@@ -164,7 +170,7 @@ def format_job_failure(job_type: str, exc: Exception, permanent: bool = False) -
                 f"{step.capitalize()} is paused by the provider circuit breaker after repeated failures. "
                 "Wait for bounded recovery or review the provider in Settings."
             )
-        if "invalid json" in lowered or "json response is not an object" in lowered:
+        if "invalid json" in lowered or "not an object" in lowered:
             return (
                 f"{step.capitalize()} received an invalid AI response. Retry with the "
                 "same model or choose another provider/model in Settings."
@@ -188,6 +194,11 @@ def format_job_failure(job_type: str, exc: Exception, permanent: bool = False) -
             f"{step.capitalize()} could not complete with the configured AI provider. "
             "Check Settings and retry from Monitor."
         )
+    if isinstance(exc, IncompleteAnswerError):
+        return (
+            f"{step.capitalize()} received an incomplete AI response. Retry from Monitor "
+            "or choose a larger model in Settings."
+        )
     if "provider circuit open" in lowered:
         return (
             f"{step.capitalize()} is paused because the provider failed repeatedly. "
@@ -206,8 +217,25 @@ def format_job_failure(job_type: str, exc: Exception, permanent: bool = False) -
     return f"{step.capitalize()} failed. Review the provider status and retry from Monitor."
 
 
-def timeout_for_job(settings: WorkerSettings, job_type: str) -> int:
+def model_timeout(settings: WorkerSettings, *, local: bool) -> int:
+    """Seconds for one model call: a local model reads a long prompt for minutes."""
+    if local:
+        return max(settings.ollama_timeout, settings.local_ai_timeout)
+    return settings.ollama_timeout
+
+
+def is_local_model_timeout(exc: Exception) -> bool:
+    """Starting the same work again on the same slow machine ends the same way."""
+    return isinstance(exc, OllamaError) and "timeout after" in str(exc)
+
+
+def timeout_for_job(
+    settings: WorkerSettings, job_type: str, *, local: bool = False
+) -> int:
     ai_job_timeout = max(30, settings.ollama_timeout + 30)
+    if local:
+        # Each call has its own limit; some jobs make more than one.
+        ai_job_timeout = 3 * model_timeout(settings, local=True) + 60
     if job_type == "EXPAND_KNOWLEDGE_GRAPH":
         # Expand (120s), enrichment admission (60s), HippoRAG sync (120s),
         # plus context and completion. Never inherit the client's 10s default.

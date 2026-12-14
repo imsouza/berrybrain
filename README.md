@@ -10,7 +10,7 @@ There is no central BerryBrain account, SaaS tenant, billing gate, demo mode, or
 
 ---
 
-![Version](https://img.shields.io/badge/version-1.5.2-blue)
+![Version](https://img.shields.io/badge/version-1.5.3-blue)
 ![Python](https://img.shields.io/badge/python-3.12+-3670A0?logo=python)
 ![Next.js](https://img.shields.io/badge/next.js-15-black?logo=next.js)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.140-009688?logo=fastapi)
@@ -97,6 +97,14 @@ The system is designed around one rule:
 
 ---
 
+## What's New in 1.5.3
+
+- **Real AI cost**: tokens reported by the provider for every call, per day, task and model, with the prices that you enter.
+- **Fewer and smaller AI calls**: a rule rejects connections based only on repeated text, and a Judge request carries only what it needs.
+- **Local model for background work**: an Ollama model on your network processes notes while the cloud model answers Ask.
+- **Live agents**: see which agent works now, on which note and with which model.
+- **New graph drawing**, a reorganized dashboard and Monitor, and better use on phones.
+
 ## What's New in 1.5.0
 
 - **First-class Vaults & Sidebar Sort Controls (`schema 25`)**: organize notes and graph views by physical vault (`GET /api/v1/vault/namespaces`) with a global `All Vaults` selector, sidebar `Recent` vs. `A–Z` sort toggle, non-destructive `Legacy / Unassigned` fallback, and manual or AI-suggested vault assignment.
@@ -108,7 +116,7 @@ The system is designed around one rule:
 - **Interactive Preview Tasks, Bounded Profile Context & Operational Filters**: toggle Markdown task checkboxes (`- [ ]` / `- [x]`) directly from Preview or Split Mode with unsaved-draft conflict protection, configure optional bounded study/language preferences in Settings, and filter Notifications and Activity by category, severity, and vault.
 - **External Architecture Integration Kit**: comprehensive developer guide ([`docs/integrating-berrybrain-architecture.md`](docs/integrating-berrybrain-architecture.md)) and zero-dependency reference clients in Python ([`examples/berrybrain_client.py`](examples/berrybrain_client.py)) and Node.js / ESM ([`examples/berrybrain_client.mjs`](examples/berrybrain_client.mjs)).
 
-See the [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
+See the [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ---
 
@@ -1078,6 +1086,32 @@ is validated against its own provider model catalog, endpoint, credential, and r
 capability. A chat model cannot pass the embeddings capability probe. Changing the embedding
 provider or model invalidates existing vectors and automatically queues every non-empty note
 for reindexing; retrieval does not mix vectors produced by different embedding spaces.
+
+### A local model for background work
+
+Most model calls are background work: concepts, connections, insights and the Judge. In
+**Settings > Open unified AI setup**, at the **Main model** step, select **Use a local Ollama
+model for background work** to send them to an Ollama server, on this computer or on another
+one of your network, while the main model still answers Ask. Background work has no cost per
+call and never falls back to the cloud: while the Ollama server is off, its jobs wait in the
+queue.
+
+A model on a small computer can be slow. On a Raspberry Pi 4, one Judge request took more than
+three minutes with a 0.6B model, so use a computer with a GPU or a fast CPU for this.
+
+Local mode uses these variables:
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `BERRYBRAIN_OLLAMA_NUM_CTX` | `8192` | Context in tokens. It grows up to 32768 for a longer prompt, and uses more memory. |
+| `BERRYBRAIN_LOCAL_AI_TIMEOUT` | `300` | Seconds to wait for one local answer. |
+| `BERRYBRAIN_LOCAL_MAX_CONCURRENT_JOBS` | `1` | Local jobs at the same time. |
+
+### AI usage and cost
+
+**Monitor > AI usage** shows the calls and the tokens reported by the provider per day, task and
+model. BerryBrain has no built-in price list because prices change: enter the price of each model
+(USD per million tokens) to see the cost. A cost that cannot be known is shown as incomplete.
 
 ### RAG Judge
 

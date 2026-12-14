@@ -375,7 +375,7 @@ class SettingsStoreTest(unittest.TestCase):
             patch.object(
                 settings_router, "get_app_settings", return_value=app_settings
             ),
-            patch.object(settings_router, "verify_service_token", return_value=True),
+            patch.object(settings_router, "is_service_request", return_value=True),
         ):
             self.assertEqual(settings_router._caller_state(request), "service")
 

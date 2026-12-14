@@ -4,6 +4,56 @@ All notable BerryBrain changes are documented here.
 
 ## Unreleased
 
+## 1.5.3 - 2026-12-14
+
+### AI cost
+
+- Record the tokens that the provider reports for every model call of the API
+  and the worker, instead of a size in characters. Monitor > AI usage shows
+  them per day, task and model. The cost uses the prices that the owner enters;
+  a call without a token count or a price is shown as unknown, not as zero.
+- Send the Judge only the fields, sources and feedback that concern the
+  artifact. One stored feedback record no longer fills most of every request.
+- Reject without a model a `shared concept` edge whose only support is a
+  repeated section title or words present in most notes.
+
+### Local models
+
+- Choose a local Ollama model for background work (concepts, connections,
+  insights and the Judge) while the main model answers Ask. Background work
+  never falls back to the cloud: it waits in the queue while Ollama is off.
+- Set the context size of Ollama and refuse a prompt that does not fit. Before,
+  Ollama cut it without any warning.
+- Read the JSON of a local answer in the worker: the jobs received plain text
+  and failed.
+- Wait longer for a local answer, run one local job at a time, and do not start
+  again an answer that timed out. Turn off reasoning text, which used the space
+  of the answer.
+- Apply a new AI configuration to the next job. For up to a minute after the
+  setup, the worker used the old one, and the first notes failed for good.
+  Jobs that need AI now wait until the setup is complete.
+- Try again when a model answers without the required fields. The job used to
+  stop and blame the note. Ignore the example names of the prompt, which small
+  models copy.
+- Use the model chosen in Settings, not the one of an old environment file, and
+  let the owner set the Ollama address.
+
+### Interface
+
+- Show the agents at work on the dashboard and in Monitor: one small pixel
+  sprite per agent, with its current job, note and model also as text. A sprite
+  moves only while a real job runs, and respects the reduced-motion setting.
+- Redraw the graph: groups keep apart, labels do not overlap, lines are calmer,
+  and colours follow the theme. Add zoom and fit buttons.
+- Reorganize the dashboard and Monitor: items that need attention come first,
+  numbers are formatted, and job names are in plain words.
+- The "jobs failed" alert counts only the last seven days.
+- Fix colours that ignored the theme, the logo in the dark theme, and keyboard
+  focus in the Monitor, Settings and AI setup windows.
+- Download the Markdown and formula reader only when there is an answer to show,
+  not with the graph.
+- On a phone, the workspace navigation is at the bottom of the screen.
+
 ## 1.5.2 - 2026-12-13
 
 ### Notes and links

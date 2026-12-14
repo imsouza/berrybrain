@@ -196,7 +196,7 @@ def build_home_summary(session: Session) -> dict[str, Any]:
     ]
     needs_attention = _needs_attention(
         worker=worker,
-        failed_count=failed_count,
+        recent_failures=_recent_failures(session, now),
         unassimilated=unassimilated,
         insights=insights,
         ai_config=ai_config,
@@ -834,9 +834,25 @@ def _estimate_clusters(
     return len({find(note.id) for note in notes})
 
 
+def _recent_failures(session: Session, now: datetime) -> int:
+    """An old failure is history; it is not something to act on today."""
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(JobRecord)
+            .where(
+                JobRecord.status.in_([FAILED, DEAD_LETTER]),
+                func.coalesce(JobRecord.completed_at, JobRecord.created_at)
+                >= now - timedelta(days=7),
+            )
+        )
+        or 0
+    )
+
+
 def _needs_attention(
     worker: WorkerStatus | None,
-    failed_count: int,
+    recent_failures: int,
     unassimilated: list[NoteRecord],
     insights: list[InsightRecord],
     ai_config: dict[str, str],
@@ -852,12 +868,13 @@ def _needs_attention(
                 "action": "Open monitor",
             }
         )
-    if failed_count:
+    if recent_failures:
         items.append(
             {
                 "kind": "failed_jobs",
-                "title": f"{failed_count} jobs failed",
-                "description": "Review recent errors in Monitor.",
+                "title": f"{recent_failures} job{'s' if recent_failures > 1 else ''}"
+                " failed",
+                "description": "In the last 7 days. Review the errors in Monitor.",
                 "action": "View errors",
             }
         )

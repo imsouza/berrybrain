@@ -72,7 +72,9 @@ class AIConfigurationV2Test(unittest.TestCase):
             judge=JudgeSlot(provider_id="nvidia-nim", model_id="judge"),
             hipporag=HippoRagSlot(provider_id="nvidia-nim", model_id="rag"),
         )
-        old_payload = base.model_dump(mode="json", exclude={"fallback_main"})
+        old_payload = base.model_dump(
+            mode="json", exclude={"fallback_main", "background"}
+        )
         old_payload["validated_at"] = None
         old_payload["configuration_fingerprint"] = ""
         old_payload["key_revision"] = ""

@@ -93,8 +93,8 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     // the separate graph-performance spec enforces the first-visual budget.
     await expect(canvas).toBeVisible({ timeout: 30_000 });
     await expect(canvas).toHaveAttribute("data-layout-engine", "d3-force-v7-worker");
-    await expect(canvas).toHaveAttribute("data-velocity-decay", "0.32");
-    await expect(canvas).toHaveAttribute("data-collision-padding", "5");
+    await expect(canvas).toHaveAttribute("data-velocity-decay", "0.36");
+    await expect(canvas).toHaveAttribute("data-collision-padding", "6");
     await expect(canvas).toHaveAttribute("data-node-border", "none");
     await expect(canvas).toHaveAttribute("data-edge-policy", "all-visible");
     await expect(canvas).toHaveAttribute("data-drag-physics", "linked-neighbors");
@@ -710,7 +710,7 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await mockPagedGraph(page, [node]);
     await page.goto("/brain?graph=open");
     const canvas = page.getByRole("img", { name: /Knowledge graph with 1 nodes/i });
-    await expect(canvas).toHaveAttribute("data-node-label-policy", "hover-selection-filter", { timeout: 30_000 });
+    await expect(canvas).toHaveAttribute("data-node-label-policy", "no-overlap", { timeout: 30_000 });
     await expect(canvas).toHaveAttribute("data-node-border", "none");
     await expect(canvas).toHaveAttribute("data-drag-physics", "linked-neighbors");
     const tooltip = page.getByRole("tooltip");
@@ -1127,7 +1127,8 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(page.getByRole("button", { name: /Back to graph/i })).toBeVisible();
     const navigation = page.getByRole("complementary", { name: "Navigation" });
     await expect(navigation).toBeVisible();
-    await expect(navigation.getByAltText("BerryBrain")).toBeVisible();
+    // One logo for each theme; only one of them is displayed.
+    await expect(navigation.getByAltText("BerryBrain").filter({ visible: true })).toHaveCount(1);
     const visibleText = await page.locator("body").innerText();
     for (const internalKey of [
       "layoutBrain",

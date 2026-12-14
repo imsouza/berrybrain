@@ -4,6 +4,7 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel
 from sqlalchemy import case, func, or_, select
 
+from berrybrain_api.agent_activity import report_paused_types
 from berrybrain_api.api_contract import PageLimit
 from berrybrain_api.artifact_state import processable_node_clause
 from berrybrain_api.database import SessionLocal
@@ -112,9 +113,13 @@ def create_job_endpoint(req: CreateJobRequest) -> dict:
 
 
 @router.post("/claim")
-def claim_job_endpoint() -> dict:
+def claim_job_endpoint(
+    exclude: list[str] = Query(default=[], max_length=50),
+) -> dict:
+    """``exclude`` holds the job types that the worker cannot run right now."""
+    report_paused_types(set(exclude))
     with SessionLocal() as session:
-        job = claim_next_job(session)
+        job = claim_next_job(session, excluded_types=exclude)
         if job is None:
             return {"job": None}
         return {"job": serialize_job(job)}

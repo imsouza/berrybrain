@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import math
 import urllib.error
@@ -30,7 +31,8 @@ from berrybrain_api.judge_committee import (
     save_judge_config,
     should_use_committee,
 )
-from berrybrain_api.judge_inputs import evaluation_fingerprint
+from berrybrain_api.judge_inputs import evaluation_fingerprint, judged_artifact
+from berrybrain_api.judge_rules import TEMPLATE_RULE, template_only_reason
 from berrybrain_api.models import (
     ArtifactEvaluationRecord,
     ConnectionRecord,
@@ -54,6 +56,37 @@ def _record_judged_input(
 ) -> None:
     evaluation.input_fingerprint = fingerprint
     evaluation.input_checked_at = getattr(artifact, "updated_at", None)
+
+
+def _store_rule_rejection(
+    session,
+    artifact_type: str,
+    artifact,
+    reason: str,
+    evidence: str,
+    fingerprint: str,
+) -> None:
+    evaluation = ArtifactEvaluationRecord(
+        artifact_type=artifact_type,
+        artifact_id=artifact.id,
+        verdict="rejected",
+        score=0.0,
+        rubric=json.dumps({"mode": "rule", "rule": TEMPLATE_RULE}),
+        reasoning=reason,
+        evidence_used=evidence,
+        provider="rule",
+        model=TEMPLATE_RULE,
+        prompt_version=JUDGE_PROMPT_VERSION,
+    )
+    session.add(evaluation)
+    session.flush()
+    apply_quality_verdict(artifact, "rejected")
+    artifact.quality_score = 0.0
+    artifact.latest_evaluation_id = evaluation.id
+    persist_judge_confidence(artifact, 0.0)
+    artifact.updated_at = datetime.now(UTC).replace(tzinfo=None)
+    _record_judged_input(evaluation, artifact, fingerprint)
+    session.commit()
 
 
 def _validated_judge_score(value: object) -> float:
@@ -131,6 +164,15 @@ def _with_judge_route(config: dict[str, str]) -> dict[str, str]:
     routed = {
         key: value for key, value in config.items() if not key.startswith("fallback_")
     }
+    if routed.get("background_judge") == "true":
+        return {
+            **routed,
+            "provider": "local",
+            "judge_provider": "ollama",
+            "judge_model": routed.get("background_model", ""),
+            "ollama_base_url": routed.get("background_base_url", ""),
+            "ollama_model": routed.get("background_model", ""),
+        }
     provider = routed.get("judge_provider") or ""
     model = routed.get("judge_model") or ""
     if provider in {"cloud", "local"}:
@@ -159,8 +201,6 @@ def _with_judge_route(config: dict[str, str]) -> dict[str, str]:
 
 
 def _parse_json_list(raw: object) -> list[object]:
-    import json
-
     if isinstance(raw, list):
         return raw
     try:
@@ -171,7 +211,7 @@ def _parse_json_list(raw: object) -> list[object]:
 
 
 def _judge_source_context(session, artifact: object, artifact_type: str) -> dict:
-    from berrybrain_api.learning import build_learning_guidance
+    from berrybrain_api.learning import build_learning_guidance, prompt_guidance
 
     source_note_ids = {
         int(str(value))
@@ -215,12 +255,16 @@ def _judge_source_context(session, artifact: object, artifact_type: str) -> dict
             }
             for note in notes
         ],
-        "learningGuidance": build_learning_guidance(
+    }
+    guidance = prompt_guidance(
+        build_learning_guidance(
             session,
             source_note_ids=sorted(source_note_ids),
             target_type=f"graph_{artifact_type}",
-        ),
-    }
+        )
+    )
+    if guidance:
+        context["learningGuidance"] = guidance
     if artifact_type == "edge":
         endpoint_ids = [
             int(getattr(artifact, "source_node_id", 0) or 0),
@@ -236,6 +280,18 @@ def _judge_source_context(session, artifact: object, artifact_type: str) -> dict
             for node in endpoints
         ]
     return context
+
+
+def _judge_request(session, artifact_type: str, artifact: object, evidence: str) -> str:
+    """Only what the rubric can use, each part once."""
+    return json.dumps(
+        {
+            "artifact": judged_artifact(artifact_type, artifact),
+            "evidence": _parse_json_list(evidence) or evidence,
+            "context": _judge_source_context(session, artifact, artifact_type),
+        },
+        ensure_ascii=False,
+    )
 
 
 async def _run_committee_models(
@@ -260,6 +316,8 @@ async def _run_committee_models(
     verdicts: list[dict] = []
     for judge in eligible:
         local_config = get_ai_config(session)
+        # A committee needs its own distinct models, not the background model.
+        local_config["background_judge"] = "false"
         local_config["judge_provider"] = judge["provider"]
         local_config["judge_model"] = judge["model"]
         routed_config = _with_judge_route(local_config)
@@ -526,8 +584,6 @@ class EvaluateInternalRequest(BaseModel):
 
 @router.post("/evaluate-artifact-internal")
 async def evaluate_artifact_internal(req: EvaluateInternalRequest):
-    import json
-
     from berrybrain_api.ai_gateway import (
         GraphAIUnavailable,
         generate_graph_answer,
@@ -600,24 +656,7 @@ async def evaluate_artifact_internal(req: EvaluateInternalRequest):
                 "score": latest.score,
             }
 
-        artifact_json = {
-            k: v for k, v in artifact.__dict__.items() if not k.startswith("_")
-        }
-        # Convert datetime objects to string before json.dumps
-        for k, v in artifact_json.items():
-            if isinstance(v, datetime):
-                artifact_json[k] = v.isoformat()
-
         system = _load_judge_prompt()
-
-        prompt = json.dumps(
-            {
-                "artifact": artifact_json,
-                "evidence": evidence,
-                "context": _judge_source_context(session, artifact, req.artifact_type),
-            },
-            ensure_ascii=False,
-        )
 
         try:
             judge_config = load_judge_config(session)
@@ -654,6 +693,25 @@ async def evaluate_artifact_internal(req: EvaluateInternalRequest):
                     "verdict": "review",
                     "score": 0.0,
                 }
+
+            rejection = template_only_reason(session, req.artifact_type, artifact)
+            if rejection is not None:
+                _store_rule_rejection(
+                    session,
+                    req.artifact_type,
+                    artifact,
+                    rejection,
+                    evidence,
+                    fingerprint,
+                )
+                return {
+                    "status": "success",
+                    "executionMode": "rule",
+                    "verdict": "rejected",
+                    "score": 0.0,
+                }
+
+            prompt = _judge_request(session, req.artifact_type, artifact, evidence)
 
             if should_use_committee(judge_config, req.artifact_type):
                 if not judge_config.consent_at:
@@ -962,8 +1020,6 @@ class CommitteeRequest(BaseModel):
 
 @router.post("/committee")
 async def judge_committee(req: CommitteeRequest):
-    import json as _json
-
     with SessionLocal() as session:
         cfg = load_judge_config(session)
         if not should_use_committee(cfg, req.artifact_type):
@@ -1024,20 +1080,7 @@ async def judge_committee(req: CommitteeRequest):
                 "score": latest.score,
             }
 
-        artifact_json = {
-            k: v for k, v in artifact.__dict__.items() if not k.startswith("_")
-        }
-        for k, v in artifact_json.items():
-            if isinstance(v, datetime):
-                artifact_json[k] = v.isoformat()
-        prompt = _json.dumps(
-            {
-                "artifact": artifact_json,
-                "evidence": evidence,
-                "context": _judge_source_context(session, artifact, req.artifact_type),
-            },
-            ensure_ascii=False,
-        )
+        prompt = _judge_request(session, req.artifact_type, artifact, evidence)
 
         verdicts = await _run_committee_models(
             session=session,

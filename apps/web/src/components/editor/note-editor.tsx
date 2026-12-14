@@ -534,7 +534,7 @@ export function NoteEditor({
             <ArrowLeft className="size-4" />
           </button>
           <h1 className="truncate text-sm font-medium min-w-0">{w.active.title}</h1>
-          <span className={`shrink-0 text-[10px] ${w.autosave === "saving" ? "text-accent animate-pulse-soft" : w.autosave === "conflict" ? "text-danger" : w.autosave === "unsaved" ? "text-muted/40" : "text-success"}`}>
+          <span className={`shrink-0 text-[10px] ${w.autosave === "saving" ? "text-accent animate-pulse-soft" : w.autosave === "conflict" ? "text-danger" : w.autosave === "unsaved" ? "text-muted-soft" : "text-success"}`}>
             {w.autosave === "saving" ? t("saving") : w.autosave === "conflict" ? "Conflict" : w.autosave === "unsaved" ? t("notSaved") : t("saved")}
           </span>
         </div>
@@ -599,7 +599,7 @@ export function NoteEditor({
 
       {w.saveConflict && (
         <div
-          className="flex flex-wrap items-center gap-3 border-b border-red-500/25 bg-red-500/10 px-3 py-2 text-xs lg:px-5"
+          className="flex flex-wrap items-center gap-3 border-b border-danger/25 bg-danger/10 px-3 py-2 text-xs lg:px-5"
           role="alert"
         >
           <div className="min-w-0 flex-1">
@@ -687,7 +687,7 @@ export function NoteEditor({
         {(w.viewMode === "edit" || w.viewMode === "split") && (
           <textarea
             ref={textareaRef}
-            className={`min-h-0 resize-none bg-transparent px-4 py-5 leading-[1.85] outline-none placeholder:text-muted/20 lg:px-10 ${lineWrap ? "whitespace-pre-wrap" : "whitespace-pre overflow-x-auto"} ${focusMode ? "mx-auto w-full max-w-3xl" : ""} ${w.viewMode === "split" ? "flex-1 border-b border-border/50 lg:border-b-0 lg:border-r" : "flex-1"}`}
+            className={`min-h-0 resize-none bg-transparent px-4 py-5 leading-[1.85] outline-none placeholder:text-muted-soft lg:px-10 ${lineWrap ? "whitespace-pre-wrap" : "whitespace-pre overflow-x-auto"} ${focusMode ? "mx-auto w-full max-w-3xl" : ""} ${w.viewMode === "split" ? "flex-1 border-b border-border/50 lg:border-b-0 lg:border-r" : "flex-1"}`}
             value={w.draft}
             onChange={e => commitDraft(e.target.value)}
             onSelect={() => onSelectionChange?.(captureSelection())}
@@ -817,7 +817,7 @@ function AttachmentsPanel({
     <div className="border-t border-border/50 px-6 py-3 lg:px-10">
       <div className="mb-2 flex items-center gap-2">
         <h3 className="text-xs font-medium text-muted">Attachments</h3>
-        {status && <span className="text-[11px] text-muted/60">{status}</span>}
+        {status && <span className="text-[11px] text-muted-soft">{status}</span>}
       </div>
       <div className="flex flex-wrap gap-2">
         {attachments.map((attachment) => (
@@ -825,8 +825,8 @@ function AttachmentsPanel({
             <a className="max-w-[220px] truncate hover:text-accent" href={`${apiUrl}${attachment.downloadUrl}`} target="_blank" rel="noreferrer">
               {attachment.filename}
             </a>
-            <span className="text-muted/45">{attachment.category}</span>
-            <span className="text-muted/45">{formatBytes(attachment.sizeBytes)}</span>
+            <span className="text-muted-soft">{attachment.category}</span>
+            <span className="text-muted-soft">{formatBytes(attachment.sizeBytes)}</span>
             <select
               aria-label={`Extractor for ${attachment.filename}`}
               className="rounded border border-border/60 bg-panel px-1 py-0.5 text-[10px] text-foreground"
@@ -841,7 +841,7 @@ function AttachmentsPanel({
             </select>
             <button className="text-accent hover:underline" onClick={() => onReprocess(attachment.id, extractors[attachment.id] || "auto")}>Reprocess</button>
             <button className="text-accent hover:underline" onClick={() => onInsert(attachment)}>Insert</button>
-            <button className="text-muted/55 hover:text-danger" onClick={() => onDelete(attachment.id)}>Remove</button>
+            <button className="text-muted-soft hover:text-danger" onClick={() => onDelete(attachment.id)}>Remove</button>
           </div>
         ))}
       </div>

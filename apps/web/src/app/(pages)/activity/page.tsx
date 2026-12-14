@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { appPath, getApiUrl } from "@/contexts/workspace-context";
 import { locale, t, tf } from "@/i18n";
+import { jobLabel } from "@/lib/job-labels";
 import { readResource } from "@/lib/read-resource";
 
 type ActivityKind = "log" | "completed" | "failed" | "running" | "pending";
@@ -111,7 +112,7 @@ function parseJobPayload(payload: unknown): { note_path?: string } {
 function humanizeJob(job: Job): { human: string; noteRef?: string; detail?: string } {
   const { note_path: notePath } = parseJobPayload(job.payload);
   const noteName = (notePath || "").split("/").pop()?.replace(/\.md$/, "") || "";
-  const label = JOB_LABELS[job.type] || job.type.replace(/_/g, " ").toLowerCase();
+  const label = JOB_LABELS[job.type] || jobLabel(job.type);
   const forNote = noteName ? tf("act_forNote", { name: noteName }) : "";
 
   if (job.status === "completed") {
@@ -128,7 +129,7 @@ function humanizeJob(job: Job): { human: string; noteRef?: string; detail?: stri
     if (job.type === "CLASSIFY_NOTE") return { human: t("act_noteClassified") + forNote, noteRef: notePath };
     if (job.type === "PARSE_NOTE") return { human: t("act_noteParsed") + forNote, noteRef: notePath };
     if (job.type === "AGGREGATE_CONCEPTS") return { human: t("act_conceptsAggregated") };
-    return { human: `${t("act_completedFor")} ${label}${forNote}`, noteRef: notePath };
+    return { human: `${label}${forNote}: done`, noteRef: notePath };
   }
   if (job.status === "failed" || job.status === "dead_letter") {
     return { human: `${t("act_failedAt")}${label}${forNote}`, noteRef: notePath, detail: job.error_message };
@@ -375,7 +376,7 @@ function Metric({ label, value, kind }: { label: string; value: number; kind: Ex
   return (
     <article className="bb-card flex min-h-24 items-center gap-3 p-4">
       <span className={`grid size-9 shrink-0 place-items-center rounded-md border ${meta.iconClass}`}><Icon className="size-4" /></span>
-      <div className="min-w-0"><strong className="block text-2xl font-semibold tabular-nums text-foreground">{value}</strong><span className="block truncate text-xs font-medium text-muted">{label}</span></div>
+      <div className="min-w-0"><strong className="block text-2xl font-semibold tabular-nums text-foreground">{value.toLocaleString()}</strong><span className="block truncate text-xs font-medium text-muted">{label}</span></div>
     </article>
   );
 }

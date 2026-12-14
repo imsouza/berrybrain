@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from berrybrain_api.ai_gateway import (
     GraphAIUnavailable,
+    background_generation_config,
     generate_graph_answer,
     get_ai_config,
 )
@@ -80,7 +81,7 @@ async def generate_inferred_graph_connections(
     facade = sys.modules.get("berrybrain_api.second_brain")
     config_fn = getattr(facade, "get_ai_config", get_ai_config)
     generate_fn = getattr(facade, "generate_graph_answer", generate_graph_answer)
-    config = config_fn(session)
+    config = background_generation_config(config_fn(session))
     nodes = list(
         session.execute(select(GraphNodeRecord).where(accepted_node_clause())).scalars()
     )
@@ -141,7 +142,13 @@ async def generate_inferred_graph_connections(
     )
 
     try:
-        result = await generate_fn(config, prompt, system)
+        result = await generate_fn(
+            config,
+            prompt,
+            system,
+            session=session,
+            prompt_version="infer-connections.v1",
+        )
     except GraphAIUnavailable:
         return {"connections": 0, "reason": "ai_unavailable"}
     except (json.JSONDecodeError, ValueError) as exc:

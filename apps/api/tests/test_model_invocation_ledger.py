@@ -173,7 +173,7 @@ class ModelInvocationLedgerTest(unittest.IsolatedAsyncioTestCase):
         with (
             patch(
                 "berrybrain_api.ai_gateway._ollama_json",
-                side_effect=[TimeoutError("slow"), {"answer": "recovered"}],
+                side_effect=[ConnectionError("reset"), {"answer": "recovered"}],
             ),
             patch("berrybrain_api.ai_gateway.time.sleep"),
         ):

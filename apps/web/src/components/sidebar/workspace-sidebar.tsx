@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import berrylogo from "../../../public/berrylogo.png";
+import berrylogoDark from "../../../public/berrylogo-dark.png";
 import { pollResource } from "@/lib/poll-resource";
 import packageMetadata from "../../../package.json";
 import { useWorkspace, appPath, apiFetch } from "@/contexts/workspace-context";
@@ -504,13 +505,13 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
   return (
     <>
-    <nav aria-label="Workspace navigation" className="flex w-14 shrink-0 flex-col items-center gap-3 border-r border-border bg-panel py-4 lg:hidden">
+    <nav aria-label="Workspace navigation" className="fixed inset-x-0 bottom-0 z-30 flex h-14 shrink-0 items-center justify-around border-t border-border bg-panel px-2 sm:static sm:h-auto sm:w-14 sm:flex-col sm:justify-start sm:gap-3 sm:border-r sm:border-t-0 sm:px-0 sm:py-4 lg:hidden">
       <button aria-label="Brain" title="Brain" className="bb-action p-2" onClick={async () => { await w.closeNote(); w.setGraphOpen(false); router.push(appPath("/brain") as Route); }}><Home className="size-5" /></button>
       <button aria-label="Ask" title="Ask" className="bb-action p-2" onClick={() => router.push(appPath("/ask") as Route)}><MessageSquare className="size-5" /></button>
       <button aria-label="Knowledge graph" title="Knowledge graph" className="bb-action p-2" onClick={() => { w.setGraphOpen(true); router.push(appPath("/brain?graph=open") as Route); }}><Network className="size-5" /></button>
       <button aria-label="Activity" title="Activity" className="bb-action p-2" onClick={() => router.push(appPath("/activity") as Route)}><Activity className="size-5" /></button>
       <button aria-label="New note" title="New note" className="bb-action p-2" onClick={() => { void w.createDraft(); router.push(appPath("/brain") as Route); }}><Plus className="size-5" /></button>
-      <button aria-label="Settings" title="Settings" className="bb-action mt-auto p-2" onClick={() => w.setSettingsOpen(true)}><Settings className="size-5" /></button>
+      <button aria-label="Settings" title="Settings" className="bb-action hidden p-2 sm:mt-auto sm:block" onClick={() => w.setSettingsOpen(true)}><Settings className="size-5" /></button>
     </nav>
     <div
       className={`fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] transition-opacity lg:hidden ${mobileOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
@@ -525,13 +526,14 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
     >
       <div className="flex items-center justify-center px-4 py-4">
         <button aria-label="Go to Brain" onClick={async () => { await w.closeNote(); w.setGraphOpen(false); onMobileClose?.(); router.push(appPath("/brain") as Route); }}>
-          <Image src={berrylogo} alt="BerryBrain" className="size-28 rounded-xl transition-opacity hover:opacity-80" priority />
+          <Image src={berrylogo} alt="BerryBrain" className="bb-logo-light size-28 rounded-xl transition-opacity hover:opacity-80" priority />
+          <Image src={berrylogoDark} alt="BerryBrain" className="bb-logo-dark size-28 rounded-xl transition-opacity hover:opacity-80" priority />
         </button>
       </div>
-      <div className="pb-1 text-center text-[9px] font-medium text-muted/50 select-none">v{appVersion}</div>
+      <div className="pb-1 text-center text-[9px] font-medium text-muted-soft select-none">v{appVersion}</div>
 
       {workerHeartbeatStale(w.stats) && (
-        <div className="mx-3 mb-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-1.5 text-[10px] font-medium text-warning">
+        <div className="mx-3 mb-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-1.5 text-[10px] font-medium text-foreground">
           {t("workerNoHeartbeat")}
         </div>
       )}
@@ -545,7 +547,7 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
           className="bb-action mt-2 flex w-full items-center gap-2 px-3 py-2 text-sm font-medium"
           onClick={openGraphFromSidebar}
         >
-          <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M17 7h.01M12 17h.01M7 7l5 10m5-10-5 10m-5-10h10" /></svg>
+          <Network className="size-4" aria-hidden="true" />
           <span className="flex-1 text-left">Knowledge graph</span>
         </button>
         <button
@@ -561,7 +563,7 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
         <div className="mb-3">
           <div className="flex items-center justify-between px-3 py-1">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted/40">{t("vault")}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-soft">{t("vault")}</div>
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
@@ -616,12 +618,12 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
                       <span className="truncate" title={folder.path}>{folder.name}</span>
                     </span>
                   </button>
-                  <span className="text-[10px] text-muted/45" title={`${folder.total_note_count ?? folderNotes.length} total notes`}>
+                  <span className="text-[10px] text-muted-soft" title={`${folder.total_note_count ?? folderNotes.length} total notes`}>
                     {folder.note_count ?? folderNotes.length}
                   </span>
-                  <button className="hidden rounded px-1 text-[10px] text-muted/60 hover:text-foreground group-hover:inline" onClick={() => createFolder(folder.path)} title="Create subfolder">+</button>
-                  {!folder.protected && <button className="hidden rounded px-1 text-[10px] text-muted/60 hover:text-foreground group-hover:inline" onClick={() => renameFolder(folder.path, folder.name)}>Rename</button>}
-                  {!folder.protected && <button className="hidden rounded px-1 text-[10px] text-muted/60 hover:text-danger group-hover:inline" onClick={() => deleteFolder(folder.path)}>Delete</button>}
+                  <button className="hidden rounded px-1 text-[10px] text-muted-soft hover:text-foreground group-hover:inline" onClick={() => createFolder(folder.path)} title="Create subfolder">+</button>
+                  {!folder.protected && <button className="hidden rounded px-1 text-[10px] text-muted-soft hover:text-foreground group-hover:inline" onClick={() => renameFolder(folder.path, folder.name)}>Rename</button>}
+                  {!folder.protected && <button className="hidden rounded px-1 text-[10px] text-muted-soft hover:text-danger group-hover:inline" onClick={() => deleteFolder(folder.path)}>Delete</button>}
                 </div>
                 {isOpen && (
                   <div style={{ marginLeft: `${22 + depth * 14}px` }}>
@@ -651,20 +653,20 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
                           <span className="truncate">{n.title}</span>
                         </button>
                         <button
-                          className="hidden rounded px-1 text-[10px] text-muted/60 hover:bg-surface hover:text-foreground group-hover/note:inline"
+                          className="hidden rounded px-1 text-[10px] text-muted-soft hover:bg-surface hover:text-foreground group-hover/note:inline"
                           onClick={() => renameNoteInSidebar(n.path, n.title)}
                         >
                           Rename
                         </button>
                         <button
-                          className="hidden rounded px-1 text-[10px] text-muted/60 hover:bg-surface hover:text-danger group-hover/note:inline"
+                          className="hidden rounded px-1 text-[10px] text-muted-soft hover:bg-surface hover:text-danger group-hover/note:inline"
                           onClick={() => deleteNoteInSidebar(n.path, n.title)}
                         >
                           Delete
                         </button>
                       </div>
                     ))}
-                    {folderNotes.length === 0 && <div className="px-2 py-1.5 text-[11px] text-muted/40">Empty folder</div>}
+                    {folderNotes.length === 0 && <div className="px-2 py-1.5 text-[11px] text-muted-soft">Empty folder</div>}
                   </div>
                 )}
               </div>
@@ -673,7 +675,7 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
           {visibleFolders.length === 0 && (
             <div className="mx-2 rounded-lg border border-border/50 bg-surface/60 px-3 py-3 text-xs">
               <div className="font-medium text-foreground/80">No notes yet</div>
-              <p className="mt-1 leading-5 text-muted/60">Create a note or scan your vault to start building the graph.</p>
+              <p className="mt-1 leading-5 text-muted-soft">Create a note or scan your vault to start building the graph.</p>
               <div className="mt-3 flex gap-2">
                 <button className="bb-action px-2 py-1 text-[11px]" onClick={createNoteFromSidebar}>New note</button>
                 <button className="bb-action px-2 py-1 text-[11px]" onClick={() => { onMobileClose?.(); w.scanVault(); }}>Scan</button>
@@ -685,12 +687,12 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
       <div className="border-t border-border/50 px-3 py-2.5 flex items-center justify-between">
         <div className="flex items-center gap-2 text-[10px] text-muted">
-          <span className={`inline-block size-1.5 rounded-full ${w.jobs.filter(j => j.status === "pending").length ? "bg-amber-400" : "bg-emerald-400"}`} />
+          <span className={`inline-block size-1.5 rounded-full ${w.jobs.filter(j => j.status === "pending").length ? "bg-warning" : "bg-success"}`} />
           {w.jobs.filter(j => j.status === "pending").length ? `${w.jobs.filter(j => j.status === "pending").length} ${t("pending")}` : t("saved")}
         </div>
           <div className="flex items-center gap-1">
           {isDemo ? (
-            <span className="text-[9px] text-muted/50 select-none px-1">Demo</span>
+            <span className="text-[9px] text-muted-soft select-none px-1">Demo</span>
           ) : (
             <AccountMenu />
           )}

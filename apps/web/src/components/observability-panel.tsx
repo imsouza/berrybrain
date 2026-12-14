@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readResource } from "@/lib/read-resource";
-import { apiFetch } from "@/contexts/workspace-context";
+import { LiveAgents } from "@/components/agents/live-agents";
+import { AIUsagePanel } from "@/components/ai-usage";
+import { apiFetch, type MonitorTab } from "@/contexts/workspace-context";
+import { jobLabel } from "@/lib/job-labels";
+import { useDialog } from "@/lib/use-dialog";
+import { X } from "lucide-react";
 
 type LogEntry = {
   id: number;
@@ -27,10 +32,10 @@ type WorkerInfo = {
 type Props = {
   open: boolean;
   apiUrl: string;
+  initialTab?: MonitorTab;
+  onOpenNote?: (path: string) => void;
   onClose: () => void;
 };
-
-type Tab = "jobs" | "health" | "logs" | "stats";
 
 type JudgeStatus = {
   mode: string;
@@ -44,8 +49,10 @@ type ActiveAIConfig = {
   ollama_model?: string;
 };
 
-export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
-  const [tab, setTab] = useState<Tab>("jobs");
+export function ObservabilityPanel({ open, apiUrl, initialTab = "jobs", onOpenNote, onClose }: Props) {
+  const [tab, setTab] = useState<MonitorTab>(initialTab);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialog(open, dialogRef, onClose);
   const [jobs, setJobs] = useState<any[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [worker, setWorker] = useState<WorkerInfo>(null);
@@ -66,7 +73,8 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
   const browsingHistory = useRef(false);
 
   const loadData = useCallback(async (cursor?: number) => {
-    if (apiUrl === "__demo__") return;
+    // These two views read their own data.
+    if (apiUrl === "__demo__" || tab === "agents" || tab === "usage") return;
     browsingHistory.current = Boolean(cursor);
     const request = ++generation.current;
     setLoading(true);
@@ -92,7 +100,7 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
         const resources: Array<[string, (value: any) => void]> = tab === "stats"
           ? [["monitor/stats", setStats]]
           : [["worker/status", value => setWorker(value.worker)], ["jobs/health", setJobHealth],
-             ["cognitive/maturity", setMaturity], ["settings/ai/config", setAIConfig],
+             ["monitor/stats", setStats], ["cognitive/maturity", setMaturity], ["settings/ai/config", setAIConfig],
              ["judge/scorecard", value => setJudgeStatus({mode: value.mode || "deterministic", status: value.calibrated ? value.mode : "NOT_CALIBRATED"})]];
         const results = await Promise.allSettled(resources.map(async ([path, setter]) => {
           const value = await readResource(`${apiUrl}/api/v1/${path}`);
@@ -193,36 +201,42 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-24">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-4 sm:pt-16">
       <div
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
         onClick={(e) => { e.stopPropagation(); onClose(); }}
       />
-      <div className="bb-card bb-card--elevated relative z-50 flex max-h-[70vh] w-full max-w-[92vw] flex-col overflow-hidden sm:w-[720px]">
-        <div className="flex items-center justify-between px-6 py-4">
-          <h2 className="text-base font-semibold tracking-tight">Monitor</h2>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="monitor-title" tabIndex={-1}
+        className="bb-card bb-card--elevated relative z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[94vw] flex-col overflow-hidden outline-none sm:max-h-[80vh] sm:w-[860px]">
+        <div className="flex shrink-0 items-center justify-between px-4 py-3 sm:px-6">
+          <h2 id="monitor-title" className="text-base font-semibold tracking-tight">Monitor</h2>
           <button
-            className="rounded-lg p-1.5 text-muted transition hover:bg-black/5 hover:text-foreground"
+            type="button"
+            className="bb-icon-button"
             onClick={onClose}
             aria-label="Close"
           >
-            <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+            <X className="size-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex gap-1 px-6 pb-1">
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-4 sm:px-6" role="group" aria-label="Monitor views">
           {([
             { key: "jobs", label: "Jobs" },
+            { key: "agents", label: "Agents" },
+            { key: "usage", label: "AI usage" },
             { key: "health", label: "Health" },
             { key: "logs", label: "Logs" },
             { key: "stats", label: "Stats" },
-          ] as { key: Tab; label: string }[]).map(({ key, label }) => (
+          ] as { key: MonitorTab; label: string }[]).map(({ key, label }) => (
             <button
               key={key}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              type="button"
+              aria-pressed={tab === key}
+              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-xs font-medium transition ${
                 tab === key
-                  ? "bg-black/5 text-foreground"
-                  : "text-muted hover:text-foreground"
+                  ? "border-accent text-foreground"
+                  : "border-transparent text-muted hover:text-foreground"
               }`}
               onClick={() => setTab(key)}
             >
@@ -231,18 +245,19 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
           ))}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2 sm:px-6">
+          {tab === "agents" && <div className="pt-2"><LiveAgents apiUrl={apiUrl} onOpenNote={onOpenNote} /></div>}
+          {tab === "usage" && <AIUsagePanel apiUrl={apiUrl} />}
           {loading && <p className="py-2 text-xs text-muted" role="status">Loading {tab}…</p>}
           {loadError && <div role="alert" className="my-2 rounded-lg border border-danger/30 p-3 text-xs text-danger">{loadError} <button className="underline" onClick={() => void loadData()}>Retry</button></div>}
-          {tab === "jobs" && nextCursor && <button className="bb-action my-2 px-3 py-2 text-xs" disabled={loading} onClick={() => void loadData(nextCursor)}>Load older jobs</button>}
           {tab === "jobs" && (
             <div>
-              <div className="sticky top-0 z-10 -mx-6 flex gap-1 bg-panel px-6 pb-3 pt-2">
+              <div className="sticky -top-2 z-10 -mx-4 flex flex-wrap gap-1 bg-panel px-4 pb-3 pt-2 sm:-mx-6 sm:px-6">
                 {[
                   { key: "", label: "All" },
                   { key: "pending", label: "Pending" },
                   { key: "running", label: "Running" },
-                  { key: "completed", label: "OK" },
+                  { key: "completed", label: "Completed" },
                   { key: "failed", label: "Failed" },
                 ].map(({ key, label }) => (
                   <button
@@ -250,14 +265,16 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                     className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                       filter === key
                         ? "bg-foreground text-background"
-                        : "bg-black/5 text-muted hover:bg-black/10"
+                        : "bg-surface text-muted ring-1 ring-inset ring-border hover:text-foreground"
                     }`}
+                    type="button"
+                    aria-pressed={filter === key}
                     onClick={() => setFilter(key)}
                   >
                     {label}
                     {Object.keys(totals).length > 0 && (
                       <span className="ml-1 opacity-60">
-                        {key === "" ? totals.total : counts[key as keyof typeof counts] || 0}
+                        {((key === "" ? totals.total : counts[key as keyof typeof counts]) || 0).toLocaleString()}
                       </span>
                     )}
                   </button>
@@ -277,21 +294,21 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 ) : (
                   filtered.map((job: any) => {
                     const dot =
-                      job.status === "completed" ? "bg-emerald-400" :
-                      isFailedJob(job) ? "bg-red-400" :
-                      job.status === "running" ? "bg-blue-400" : "bg-zinc-300";
+                      job.status === "completed" ? "bg-success" :
+                      isFailedJob(job) ? "bg-danger" :
+                      job.status === "running" ? "bg-[#4F7CCB]" : "bg-muted-faint";
                     return (
-                      <div key={job.id} className="group rounded-xl bg-black/[0.02] px-4 py-3 transition hover:bg-black/[0.04]">
+                      <div key={job.id} className="bb-subcard px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <span className={`inline-block size-1.5 shrink-0 rounded-full ${dot}`} />
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium">{job.type}</span>
+                          <span className={`inline-block size-1.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+                          <span className="min-w-0 flex-1 truncate text-xs font-medium" title={job.type}>{jobLabel(job.type)}<span className="sr-only"> ({String(job.status).replaceAll("_", " ")})</span></span>
                           {job.status === "dead_letter" && (
-                            <span className="rounded-md bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-500 ring-1 ring-red-500/20">
-                              dead letter
+                            <span className="rounded-md bg-danger/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground ring-1 ring-danger/20">
+                              gave up
                             </span>
                           )}
-                          <span className="shrink-0 text-[11px] tabular-nums text-muted">
-                            {job.attempts}/{job.max_attempts}
+                          <span className="shrink-0 text-[11px] tabular-nums text-muted" title="Attempts">
+                            <span className="sr-only">Attempts: </span>{job.attempts}/{job.max_attempts}
                           </span>
                           {isFailedJob(job) && (
                             <button
@@ -313,12 +330,12 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                           )}
                         </div>
                         <div className="mt-1.5 pl-[18px]">
-                          <span className="text-[11px] text-muted">
-                            {job.payload?.note_path ?? "—"}
+                          <span className="block truncate text-[11px] text-muted">
+                            {[job.payload?.note_path, jobTime(job)].filter(Boolean).join(" · ")}
                           </span>
                         </div>
                         {job.error_message && (
-                          <div className="mt-2 pl-[18px] text-[11px] leading-relaxed text-red-500">
+                          <div className="mt-2 pl-[18px] text-[11px] leading-relaxed text-danger">
                             {job.error_message.slice(0, 200)}
                           </div>
                         )}
@@ -327,20 +344,21 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                   })
                 )}
               </div>
+              {nextCursor && <button className="bb-action mt-3 w-full px-3 py-2 text-xs" disabled={loading} onClick={() => void loadData(nextCursor)}>Load older jobs</button>}
             </div>
           )}
 
           {tab === "health" && (
             <div className="space-y-4 pt-2">
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Queue SLO</div>
                 <div className="mt-3 flex items-center gap-2">
                   <span className={`inline-block size-2 rounded-full ${
                     jobHealth?.slo?.status === "healthy"
-                      ? "bg-emerald-400"
+                      ? "bg-success"
                       : jobHealth?.slo?.status === "at_risk"
-                        ? "bg-amber-400"
-                        : "bg-red-400"
+                        ? "bg-warning"
+                        : "bg-danger"
                   }`} />
                   <span className="text-sm font-medium">{queueSloLabel}</span>
                 </div>
@@ -349,10 +367,10 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Cognitive maturity</div>
                 <div className="mt-3 flex items-center gap-2">
-                  <span className={`inline-block size-2 rounded-full ${maturityLabel === "Mature" ? "bg-emerald-400" : "bg-blue-400"}`} />
+                  <span className={`inline-block size-2 rounded-full ${maturityLabel === "Mature" ? "bg-success" : "bg-[#4F7CCB]"}`} />
                   <span className="text-sm font-medium">{maturityLabel}</span>
                 </div>
                 <div className="mt-2 text-[10px] text-muted">
@@ -360,11 +378,11 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Model reliability</div>
                 <div className="mt-3 flex items-center gap-2">
                   <span className={`inline-block size-2 rounded-full ${
-                    (stats?.model_invocations?.failed ?? 0) > 0 ? "bg-amber-400" : "bg-emerald-400"
+                    (stats?.model_invocations?.failed ?? 0) > 0 ? "bg-warning" : "bg-success"
                   }`} />
                   <span className="text-sm font-medium">
                     {stats?.model_invocations?.success_rate == null
@@ -377,19 +395,19 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Worker</div>
                 {worker ? (
                   <div className="mt-3 space-y-2">
                     <div className="flex items-center gap-2">
-                      <span className={`inline-block size-2 rounded-full ${worker.status === "running" ? "bg-emerald-400" : "bg-red-400"}`} />
-                      <span className="text-sm font-medium">{worker.status}</span>
+                      <span className={`inline-block size-2 rounded-full ${workerState(worker) === "running" ? "bg-success" : "bg-danger"}`} />
+                      <span className="text-sm font-medium">{workerState(worker)}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs text-muted">
                       <div>Processed: <span className="tabular-nums text-foreground">{worker.jobs_processed}</span></div>
                       <div>Errors: <span className="tabular-nums text-foreground">{worker.errors}</span></div>
                       <div className="col-span-2">
-                        Heartbeat: <span className="text-foreground">{new Date(worker.last_heartbeat_at).toLocaleTimeString()}</span>
+                        Heartbeat: <span className="text-foreground">{formatMoment(worker.last_heartbeat_at)}</span>
                       </div>
                     </div>
                   </div>
@@ -398,7 +416,7 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 )}
               </div>
 
-              <div className="rounded-md border border-border bg-surface p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Active AI provider</div>
                 <div className="mt-3 flex items-center gap-2">
                   <span className={`inline-block size-2 rounded-full ${worker?.active_provider_healthy ? "bg-success" : "bg-danger"}`} />
@@ -412,11 +430,11 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
               </div>
 
               {judgeStatus && (
-                <div className="rounded-xl bg-black/[0.02] p-5">
+                <div className="bb-subcard p-5">
                   <div className="text-xs font-medium text-muted">Judge</div>
                   <div className="mt-3 flex items-center gap-2">
                     <span className={`inline-block size-2 rounded-full ${
-                      judgeStatus.status === "NOT_CALIBRATED" ? "bg-amber-400" : "bg-emerald-400"
+                      judgeStatus.status === "NOT_CALIBRATED" ? "bg-warning" : "bg-success"
                     }`} />
                     <span className="text-sm font-medium">
                       Judge: {judgeStatus.status === "NOT_CALIBRATED" ? "deterministic (not calibrated)" : judgeStatus.status}
@@ -428,44 +446,22 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 </div>
               )}
 
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="mb-3 text-xs font-medium text-muted">Summary</div>
-                <div className="grid grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                   {[
                     { label: "Pending", value: counts.pending, color: "text-muted" },
-                    { label: "Active", value: counts.running, color: "text-blue-500" },
-                    { label: "OK", value: counts.completed, color: "text-emerald-500" },
-                    { label: "Failed", value: counts.failed, color: "text-red-500" },
+                    { label: "Active", value: counts.running, color: "text-foreground" },
+                    { label: "Completed", value: counts.completed, color: "text-foreground" },
+                    { label: "Failed", value: counts.failed, color: "text-danger" },
                   ].map(({ label, value, color }) => (
                     <div key={label} className="text-center">
-                      <div className={`text-2xl font-semibold tabular-nums ${color}`}>{value}</div>
+                      <div className={`text-xl font-semibold tabular-nums ${color}`}>{value.toLocaleString()}</div>
                       <div className="mt-0.5 text-[10px] text-muted">{label}</div>
                     </div>
                   ))}
                 </div>
               </div>
-
-              {stats?.running_jobs && stats.running_jobs.length > 0 && (
-                <div className="rounded-xl bg-black/[0.02] p-5">
-                  <div className="mb-3 text-xs font-medium text-muted">Running sub-agents</div>
-                  <div className="space-y-2">
-                    {stats.running_jobs.map((rj: any) => (
-                      <div key={rj.id} className="flex items-center justify-between rounded-lg bg-black/[0.03] px-3 py-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="inline-block size-1.5 rounded-full bg-blue-400 animate-pulse" />
-                            <span className="text-xs font-medium">{rj.type.replace(/_/g, " ")}</span>
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-muted truncate">{rj.note_path}</div>
-                        </div>
-                        <span className="shrink-0 text-[11px] tabular-nums text-muted">
-                          {Math.floor(rj.elapsed_s)}s
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
@@ -475,9 +471,9 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 <div className="py-12 text-center text-xs text-muted">No AI logs.</div>
               ) : (
                 logs.map((log) => (
-                  <div key={log.id} className="rounded-xl bg-black/[0.02] px-4 py-3 transition hover:bg-black/[0.04]">
+                  <div key={log.id} className="bb-subcard px-4 py-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium">{log.action_type}</span>
+                      <span className="text-xs font-medium">{jobLabel(log.action_type)}</span>
                       <span className="text-[11px] tabular-nums text-muted">
                         {new Date(log.created_at).toLocaleTimeString()}
                       </span>
@@ -496,7 +492,7 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
 
           {tab === "stats" && stats && (
             <div className="space-y-4 pt-2">
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="flex items-center justify-between">
                   <div className="text-xs font-medium text-muted">Install Mode</div>
                   <div className="text-[10px] text-muted">
@@ -504,7 +500,7 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                   </div>
                 </div>
               </div>
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Vault</div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <StatBlock label="Notes" value={stats.notes} />
@@ -515,7 +511,7 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="text-xs font-medium text-muted">Jobs</div>
                 <div className="mt-3 grid grid-cols-3 gap-3">
                   <StatBlock label="Total" value={stats.jobs?.total ?? 0} />
@@ -526,16 +522,16 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 </div>
                 {stats.job_types && Object.keys(stats.job_types).length > 0 && (
                   <div className="mt-4">
-                    <div className="text-[11px] text-muted/60 mb-2">By type</div>
+                    <div className="text-[11px] text-muted-soft mb-2">By type</div>
                     <div className="space-y-2">
                       {Object.entries(stats.job_types as Record<string, number>).map(([type, count]) => (
                         <div key={type} className="flex items-center justify-between">
-                          <span className="text-xs text-muted">{type.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase())}</span>
+                          <span className="min-w-0 truncate text-xs text-muted">{jobLabel(type)}</span>
                           <div className="flex items-center gap-2">
-                            <div className="h-2 rounded-full bg-black/[0.05]" style={{ width: Math.max(20, count * 6) }}>
-                              <div className="h-full rounded-full bg-accent/60" style={{ width: `${Math.min(100, count / (stats.jobs?.completed || 1) * 100)}%` }} />
+                            <div className="h-2 w-24 overflow-hidden rounded-full bg-border">
+                              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, count / (stats.jobs?.completed || 1) * 100)}%` }} />
                             </div>
-                            <span className="text-xs tabular-nums font-medium">{count as number}</span>
+                            <span className="w-12 text-right text-xs font-medium tabular-nums">{count.toLocaleString()}</span>
                           </div>
                         </div>
                       ))}
@@ -544,11 +540,11 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                 )}
                 {stats.recent_completions && stats.recent_completions.length > 0 && (
                   <div className="mt-4">
-                    <div className="text-[11px] text-muted/60 mb-2">Recent ({stats.recent_completions.length})</div>
+                    <div className="text-[11px] text-muted-soft mb-2">Recent ({stats.recent_completions.length})</div>
                     <div className="space-y-1">
                       {stats.recent_completions.slice(0, 8).map((c: any, i: number) => (
                         <div key={i} className="flex items-center justify-between text-[11px] text-muted">
-                          <span>{c.type?.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase())}</span>
+                          <span>{jobLabel(c.type || "")}</span>
                           <span className="tabular-nums">{c.when?.slice(11, 19)}</span>
                         </div>
                       ))}
@@ -556,15 +552,15 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                   </div>
                 )}
               </div>
-              <div className="rounded-xl bg-black/[0.02] p-5">
+              <div className="bb-subcard p-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <div className="text-xs font-medium text-muted">Learning loop</div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-muted/60">
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted-soft">
                       User feedback adapts future context, generation policy, and Judge validation. Model weights are not silently fine-tuned.
                     </p>
                   </div>
-                  <span className="rounded-lg bg-black/[0.04] px-2 py-1 text-[10px] text-muted">
+                  <span className="rounded-lg bg-surface px-2 py-1 text-[10px] text-muted">
                     {stats.learning?.policy_version || "feedback-policy.v1"}
                   </span>
                 </div>
@@ -577,7 +573,7 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
                   <StatBlock label="Active graph feedback" value={stats.learning?.active_graph_feedback ?? 0} />
                 </div>
                 {stats.learning?.by_target && Object.keys(stats.learning.by_target).length > 0 && (
-                  <p className="mt-3 text-[10px] text-muted/55">
+                  <p className="mt-3 text-[10px] text-muted-soft">
                     Targets: {Object.entries(stats.learning.by_target as Record<string, number>)
                       .map(([target, count]) => `${target.replace(/_/g, " ")} ${count}`)
                       .join(" · ")}
@@ -595,11 +591,29 @@ export function ObservabilityPanel({ open, apiUrl, onClose }: Props) {
   );
 }
 
+/** The last status stays "running" after a crash: only the heartbeat tells the truth. */
+function workerState(worker: NonNullable<WorkerInfo>) {
+  return Date.now() - Date.parse(worker.last_heartbeat_at) > 120_000 ? "offline" : worker.status;
+}
+
+function formatMoment(value?: string | null) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime())
+    ? date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "";
+}
+
+function jobTime(job: any) {
+  if (job.completed_at) return `${job.status === "completed" ? "finished" : "stopped"} ${formatMoment(job.completed_at)}`;
+  if (job.started_at && job.status === "running") return `started ${formatMoment(job.started_at)}`;
+  return job.created_at ? `created ${formatMoment(job.created_at)}` : "";
+}
+
 function StatBlock({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl bg-black/[0.03] px-3 py-2 text-center">
-      <div className="text-lg font-semibold tabular-nums">{value}</div>
-      <div className="text-[10px] text-muted/60">{label}</div>
+    <div className="rounded-lg border border-border bg-panel px-3 py-2 text-center">
+      <div className="text-lg font-semibold tabular-nums">{value.toLocaleString()}</div>
+      <div className="text-[10px] text-muted-soft">{label}</div>
     </div>
   );
 }

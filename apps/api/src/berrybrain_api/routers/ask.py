@@ -10,7 +10,11 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from berrybrain_api.ai_gateway import generate_graph_answer, get_ai_config
+from berrybrain_api.ai_gateway import (
+    generate_graph_answer,
+    generation_timeout,
+    get_ai_config,
+)
 from berrybrain_api.artifact_state import accepted_edge_clause, accepted_node_clause
 from berrybrain_api.ask_flow import (
     append_ask_turn,
@@ -40,6 +44,8 @@ logger = logging.getLogger(__name__)
 ASK_SUGGESTIONS_CACHE_KEY = "ask_ai_suggestions_v1"
 _suggestion_refresh_lock = threading.Lock()
 _suggestion_refreshes: set[str] = set()
+_SUGGESTION_NODES = 40
+_SUGGESTION_EDGES = 40
 
 
 class CreateAskSessionRequest(BaseModel):
@@ -369,11 +375,12 @@ async def _refresh_ai_suggestions(
 ) -> None:
     try:
         with SessionLocal() as session:
+            config = get_ai_config(session)
             generated = await generate_graph_answer(
-                get_ai_config(session),
+                config,
                 json.dumps(context, ensure_ascii=False, separators=(",", ":")),
                 system,
-                timeout=45,
+                timeout=generation_timeout(config, 45),
                 max_tokens=1800,
                 session=session,
                 prompt_version="ask-suggestions.v1",
@@ -509,7 +516,7 @@ async def get_suggestions(background_tasks: BackgroundTasks, limit: int = 8) -> 
                 -degree[node.id],
                 -node.id,
             ),
-        )[:80]
+        )[:_SUGGESTION_NODES]
         ranked_ids = {node.id for node in ranked_nodes}
         context = {
             "graph": graph,
@@ -520,7 +527,7 @@ async def get_suggestions(background_tasks: BackgroundTasks, limit: int = 8) -> 
                     "type": node.type,
                     "label": node.label,
                     "status": node.status,
-                    "summary": (node.ai_summary or node.summary or "")[:500],
+                    "summary": (node.ai_summary or node.summary or "")[:200],
                     "cluster_id": node.cluster_id,
                 }
                 for node in ranked_nodes
@@ -530,12 +537,12 @@ async def get_suggestions(background_tasks: BackgroundTasks, limit: int = 8) -> 
                     "source_id": edge.source_node_id,
                     "target_id": edge.target_node_id,
                     "type": edge.type,
-                    "reason": edge.reason[:300],
+                    "reason": edge.reason[:160],
                 }
                 for edge in edge_rows
                 if edge.source_node_id in ranked_ids
                 and edge.target_node_id in ranked_ids
-            ][:120],
+            ][:_SUGGESTION_EDGES],
             "clusters": [
                 {"id": cluster.id, "label": cluster.label} for cluster in clusters
             ],

@@ -499,6 +499,10 @@ def ensure_sqlite_columns(bind=None) -> None:
             "confidence_factors": "TEXT NOT NULL DEFAULT '[]'",
             "confidence_updated_at": "DATETIME",
         },
+        "model_invocations": {
+            "input_tokens": "INTEGER",
+            "output_tokens": "INTEGER",
+        },
         "artifact_evaluations": {
             "input_fingerprint": "VARCHAR(64) NOT NULL DEFAULT ''",
             "input_checked_at": "DATETIME",

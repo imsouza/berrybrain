@@ -67,6 +67,9 @@ class Settings(BaseSettings):
         "/opt/berrybrain/models/faster-whisper-tiny.en"
     )
     attachment_extractor_timeout_seconds: int = 300
+    # Local models (Ollama). The context is allocated in memory by the server.
+    ollama_num_ctx: int = Field(default=8192, ge=2048, le=262_144)
+    local_ai_timeout: int = Field(default=300, ge=30, le=3600)
     flow_context_token_budget: int = 8192
     flow_recent_turns: int = 6
 

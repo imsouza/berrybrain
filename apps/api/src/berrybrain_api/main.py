@@ -378,7 +378,7 @@ def search(q: str = Query(min_length=1, max_length=4000), limit: SearchLimit = 1
         with suppress(Exception):
             config = get_ai_config(session)
             embedding_model = config.get("embedding_model") or ""
-            query_vector = generate_query_embedding(config, q)
+            query_vector = generate_query_embedding(config, q, session=session)
         return {
             "results": hybrid_search(
                 session, q, limit, query_vector, embedding_model=embedding_model

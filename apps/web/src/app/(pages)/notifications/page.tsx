@@ -1,5 +1,6 @@
 "use client";
 
+import { jobLabel } from "@/lib/job-labels";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, appPath, getApiUrl } from "@/contexts/workspace-context";
 import { t, locale } from "@/i18n";
@@ -21,21 +22,6 @@ type JobBrief = {
   error_message?: string;
   created_at: string;
 };
-
-function humanizeJobType(type: string): string {
-  const labels: Record<string, string> = {
-    GENERATE_GRAPH_INSIGHTS: "Graph insights",
-    GENERATE_INSIGHTS: "Insights",
-    UPDATE_GRAPH_STATS: "Graph stats",
-    EXPAND_KNOWLEDGE_GRAPH: "Graph expansion",
-    ASSIMILATE_NOTE: "Note assimilation",
-    GENERATE_EMBEDDING: "Embedding",
-    FIND_CONNECTIONS: "Connections",
-    GENERATE_NOTE_TITLE: "Automatic title",
-    EXTRACT_CONTEXT: "Context extraction",
-  };
-  return labels[type] || type.replace(/_/g, " ").toLowerCase();
-}
 
 export default function NotificationsPage() {
   const api = getApiUrl();
@@ -108,7 +94,7 @@ export default function NotificationsPage() {
   if (loading) {
     return (
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-6 py-10 lg:px-8 text-center text-sm text-muted/40 animate-pulse-soft">{t("loadingAlerts")}</div>
+        <div className="mx-auto max-w-5xl px-6 py-10 lg:px-8 text-center text-sm text-muted-soft animate-pulse-soft">{t("loadingAlerts")}</div>
       </div>
     );
   }
@@ -117,13 +103,13 @@ export default function NotificationsPage() {
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl px-6 py-10 lg:px-8">
         <header className="mb-6 flex items-start justify-between gap-4">
-          <div><h1 className="text-xl font-semibold">{t("alertsAndStatus")}</h1><p className="mt-1 text-sm text-muted/60">{t("alertsAndStatusDesc")}</p></div>
+          <div><h1 className="text-xl font-semibold">{t("alertsAndStatus")}</h1><p className="mt-1 text-sm text-muted-soft">{t("alertsAndStatusDesc")}</p></div>
           {alerts.some((alert) => !alert.read) && <button className="bb-action px-3 py-2 text-xs" onClick={markAllRead}>Mark all as read</button>}
         </header>
         {actionStatus && <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-xs" role="status">{actionStatus}</p>}
 
         {alerts.length === 0 && failedJobs.length === 0 ? (
-          <div className="rounded-xl bg-surface p-6 text-center text-xs text-muted/60 ring-1 ring-border/35">
+          <div className="rounded-xl bg-surface p-6 text-center text-xs text-muted-soft ring-1 ring-border/35">
             <p className="font-medium">{t("allGoodState")}</p>
             <p className="mt-1">{t("noAlertsSystem")}</p>
           </div>
@@ -134,10 +120,14 @@ export default function NotificationsPage() {
                 <h2 className="mb-3 text-sm font-semibold">Notifications</h2>
                 <div className="space-y-2">
                   {alerts.map((a) => (
-                    <div key={a.id} className={`rounded-lg p-4 ring-1 ring-border/35 ${a.read ? "bg-surface" : "bg-accent/5"}`}>
-                      <div className="text-xs font-medium uppercase text-muted/50">{a.type.replace(/_/g, " ")}</div>
+                    <div key={a.id} className={`rounded-lg p-4 ring-1 ring-border/35 ${a.read ? "bg-surface" : "bg-panel"}`}>
+                      <div className="flex items-center gap-2 text-xs font-medium uppercase text-muted-soft">
+                        <span className={`size-1.5 rounded-full ${/fail|error|offline/.test(a.type) ? "bg-danger" : "bg-success"}`} aria-hidden="true" />
+                        {a.type.replace(/_/g, " ")}
+                        {!a.read && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] normal-case text-foreground">New</span>}
+                      </div>
                       <h3 className="mt-0.5 text-sm font-medium">{a.title}</h3>
-                      <p className="mt-0.5 text-xs text-muted/60">{a.description}</p>
+                      <p className="mt-0.5 text-xs text-muted-soft">{a.description}</p>
                       <a
                         href={appPath(a.actionUrl || "/activity")}
                         className="bb-action mt-2 inline-block px-3 py-1 text-[11px] font-medium"
@@ -159,17 +149,17 @@ export default function NotificationsPage() {
                 <h2 className="mb-3 text-sm font-semibold">{t("failedJobsSection")}</h2>
                 <div className="space-y-1">
                   {failedJobs.map((j) => (
-                    <div key={j.id} className="rounded-lg bg-red-500/5 px-3 py-2 text-xs ring-1 ring-red-500/15">
+                    <div key={j.id} className="rounded-lg bg-danger/5 px-3 py-2 text-xs ring-1 ring-danger/15">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <span className="font-medium text-red-500">{humanizeJobType(j.type)}</span>
-                          <span className="text-muted/50 ml-1">· job #{j.id}</span>
+                          <span className="font-medium text-danger">{jobLabel(j.type)}</span>
+                          <span className="text-muted-soft ml-1">· job #{j.id}</span>
                           {j.status === "dead_letter" && (
-                            <span className="ml-2 rounded-md bg-red-500/10 px-1.5 py-0.5 text-[10px] font-medium text-red-500 ring-1 ring-red-500/20">dead letter</span>
+                            <span className="ml-2 rounded-md bg-danger/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground ring-1 ring-danger/20">gave up</span>
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="text-muted/50">{new Date(j.created_at).toLocaleTimeString(locale())}</span>
+                          <span className="text-muted-soft">{new Date(j.created_at).toLocaleTimeString(locale())}</span>
                           <button
                             className="bb-action px-2.5 py-1 text-[11px] font-medium"
                             disabled={retryingJobId === j.id}
@@ -180,7 +170,7 @@ export default function NotificationsPage() {
                         </div>
                       </div>
                       {j.error_message && (
-                        <div className="mt-0.5 text-red-500/70">{j.error_message}</div>
+                        <div className="mt-0.5 text-danger">{j.error_message}</div>
                       )}
                     </div>
                   ))}

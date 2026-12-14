@@ -527,10 +527,18 @@ If the provider returns models as strings, OpenAI-style \`data[].id\`, or anothe
 selector. Presets store provider base URLs, while the selected provider and model slots are
 persisted in Settings. Custom OpenAI-compatible endpoints remain editable.
 
+### A local model for background work
+Most model calls are background work: concepts, connections, insights, and the Judge. In the
+**Main model** step, select **Use a local Ollama model for background work** and enter the address
+of an Ollama server on this computer or on another one of your network. The main model still
+answers Ask. Background work has no cost per call and never falls back to the cloud: while that
+server is off, its jobs wait in the queue. A very small computer is slow with a local model.
+
 ### Provider setup is required
 BerryBrain does not allow onboarding to finish without a validated Local or Cloud configuration.
-Cloud and Local execution remain strictly mutually exclusive so private vault content never crosses
-into a cloud endpoint silently.`,
+The main, embeddings, Judge, and HippoRAG slots are all Local or all Cloud. The only exception is
+the optional background model, which can move work from the cloud to your own computer and never
+the other way, so private vault content never crosses into a cloud endpoint silently.`,
   },
   {
     id: "rag-judge",
@@ -1083,14 +1091,18 @@ or logs.`,
     md: `## Activity, Monitor & Jobs
 
 - **Monitor / Jobs**: queue, execution, and errors for each autopilot task.
+- **Monitor / Agents**: which agent works now, on which note and with which model. The dashboard
+  shows the same view. An agent moves only while a real job runs.
+- **Monitor / AI usage**: calls and tokens per day, task, and model. Enter the price of each model
+  to see the cost; a cost that cannot be known is shown as incomplete.
 - **Activity**: a readable history of what the system did.
 - **Diagnostics**: recover stuck or failed jobs.
 - **Health**: worker, active AI mode, Judge, HippoRAG, queue, enrichment, and graph status.
 - **Graph expand**: recompute connections from current notes.
 
 Use these to observe the pipeline and recover from failures without losing data. AI activity uses
-the resolved execution provider and model. Cloud mode never invokes or reports Ollama; Local mode
-never invokes a cloud generation endpoint.`,
+the resolved execution provider and model. Cloud mode uses Ollama only for the background work that
+you assign to it; Local mode never invokes a cloud generation endpoint.`,
   },
   {
     id: "reliability",
@@ -1553,7 +1565,7 @@ function DocsContent() {
             <div className="flex flex-wrap items-center gap-3">
               <span className="bb-landing-eyebrow inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold">
                 <Sparkles className="size-3.5 text-accent" />
-                Documentation · v1.5.2
+                Documentation · v1.5.3
               </span>
               <a
                 href="https://doi.org/10.5281/zenodo.24058185"
