@@ -131,6 +131,26 @@ Before a Judge call, a rule rejects `shared concept` edges whose only evidence i
 section title or a word found in at least half of the notes. The evaluation is stored with provider
 `rule`, so it can be told apart from a model verdict.
 
+The usage report splits calls and tokens between local and cloud models with the `remote` flag of
+each ledger row. A search keeps the vector of a repeated query in memory for 15 minutes; the key is
+a hash of the whole AI configuration and the query, so another model never reuses it.
+
+## Agents and Live View
+
+The eight agents are a reading of the job queue, not separate processes: each job type belongs to
+one agent. `GET /agents/live` is the current snapshot, `GET /agents/runs` the recent runs in time
+order, and `GET /agents/{id}` one agent with its queue, recent runs and the last 24 hours. The web
+client reads the live snapshot once for every view on the page and polls it less often in
+performance mode.
+
+## Web Security Boundary
+
+Pages of the web container are sent with `X-Frame-Options: DENY`, a `frame-ancestors 'none'`
+policy, `nosniff`, a strict referrer policy and a permissions policy that allows only the
+microphone. `/api` answers keep the headers of the API. The application containers run with
+`no-new-privileges`; extractors also drop privileges and have limits on time, memory and file
+size, and DOCX text is refused beyond 64 MB once unpacked.
+
 ## Runtime Contract
 
 System UI, API messages, prompts, generated metadata, and generated answers are English. User input and quoted source excerpts retain their original language. Production runtime contains no seeded or mock records.

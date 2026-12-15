@@ -482,11 +482,22 @@ rest of `/api/v1`; they do not expose host or Docker logs.
   `jobs` (type, note, stage, provider, model, `elapsedSeconds`), `queued`,
   `completedLastDay` and `failedLastDay`. `paused` means that the jobs wait for
   an Ollama server that does not answer. It is a snapshot: poll it.
+- `GET /agents/runs?minutes=60&limit=120`: the jobs of all agents in the last
+  5–1440 minutes, newest first, at most 10–300. Each run has `agent`, `type`,
+  `status`, `noteId`, `noteTitle`, `notePath`, `stage`, `provider`, `model`,
+  `createdAt`, `startedAt`, `finishedAt`, `durationMs` and, for a failure,
+  `error`. The Monitor draws them as parallel lanes; runs with the same
+  `noteId` are one note going from agent to agent.
+- `GET /agents/{agentId}`: one agent in detail: its `jobTypes`, the `queue` of
+  jobs that wait for it, its `recent` runs and `lastDay` (`completed`, `failed`,
+  `medianSeconds`, `byType` and the `models` it used). An unknown agent is 404.
 - `GET /ai/usage?days=30`: calls, failures, tokens and cost per day, task and
   model, for 1–365 days. Tokens are the ones that the provider reported;
   `measuredCalls` counts the calls that have them. When `costComplete` is false,
   `costUsd` is only the known part: some cloud calls have no token count or no
-  price. `unpricedModels` lists the models that need a price.
+  price. `unpricedModels` lists the models that need a price. Every bucket also
+  splits the work between this computer and the cloud: `localCalls`,
+  `localTokens`, `cloudCalls` and `cloudTokens`.
 - `PUT /ai/prices` with `{"prices": {"model-id": {"input": 0.1, "output": 0.4}}}`:
   USD per million tokens. It replaces the whole list and needs an owner session.
 - `POST /ai/usage`: only for the worker, which reports its own model calls.
