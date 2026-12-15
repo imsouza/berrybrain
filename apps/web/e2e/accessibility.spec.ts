@@ -10,6 +10,18 @@ const WCAG_TAGS = [
 ];
 
 async function expectNoWcagViolations(page: Page) {
+  // An entrance fades in: in the middle of it the text has less contrast than at rest.
+  // The page is judged as it stays, after the movements that end.
+  // Movements tied to scrolling or paused never end, so only running ones on the clock
+  // of the page are awaited, and not longer than a few seconds.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations()
+      .filter((animation) => animation.playState === "running"
+        && animation.timeline === document.timeline
+        && animation.effect?.getComputedTiming().endTime !== Infinity)
+      .map((animation) => animation.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 3_000)),
+  ]));
   const result = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   const violations = result.violations.map((violation) => ({
     id: violation.id,
