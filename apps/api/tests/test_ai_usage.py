@@ -125,6 +125,23 @@ class UsageReportTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report["total"]["costComplete"])
         self.assertEqual(len(report["daily"]), 1)
 
+    def test_local_and_cloud_tokens_are_kept_apart(self):
+        self.call(input_tokens=900, output_tokens=100)
+        self.call(
+            "qwen3:4b",
+            remote=False,
+            provider="ollama",
+            input_tokens=300,
+            output_tokens=20,
+        )
+        self.call("qwen3:4b", remote=False, provider="ollama", status="failed")
+        report = usage_report(self.session)
+        for bucket in (report["total"], report["daily"][0], report["tasks"][0]):
+            self.assertEqual((bucket["cloudCalls"], bucket["cloudTokens"]), (1, 1000))
+            self.assertEqual((bucket["localCalls"], bucket["localTokens"]), (2, 320))
+        local = next(model for model in report["models"] if model["name"] == "qwen3:4b")
+        self.assertEqual((local["localTokens"], local["cloudTokens"]), (320, 0))
+
     def test_invalid_prices_are_refused(self):
         for price in (
             {"input": -1},

@@ -187,6 +187,10 @@ def usage_report(session: Session, *, days: int = 30) -> dict[str, Any]:
             by_day.setdefault(str(date), _bucket()),
         ):
             bucket["calls"] += int(calls)
+            # Where the tokens went: this computer, or a provider that bills them.
+            side = "cloud" if remote else "local"
+            bucket[f"{side}Calls"] += int(calls)
+            bucket[f"{side}Tokens"] += int(tokens_in or 0) + int(tokens_out or 0)
             bucket["failed"] += int(failed or 0)
             bucket["measuredCalls"] += int(measured or 0)
             bucket["inputTokens"] += int(tokens_in or 0)
@@ -217,6 +221,10 @@ def _bucket(**extra: Any) -> dict[str, Any]:
         "outputTokens": 0,
         "costUsd": 0.0,
         "costComplete": True,
+        "localCalls": 0,
+        "localTokens": 0,
+        "cloudCalls": 0,
+        "cloudTokens": 0,
         **extra,
     }
 

@@ -1,10 +1,11 @@
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from berrybrain_api.agent_activity import live_agents
+from berrybrain_api.agent_activity import agent_details, agent_runs, live_agents
 from berrybrain_api.ai_configuration import load_configuration
 from berrybrain_api.ai_gateway import provider_resilience_snapshot
 from berrybrain_api.database import SessionLocal
@@ -46,6 +47,24 @@ def provider_model_alerts() -> dict:
 def live_agents_endpoint() -> dict:
     with SessionLocal() as session:
         return live_agents(session)
+
+
+@router.get("/agents/runs")
+def agent_runs_endpoint(
+    minutes: Annotated[int, Query(ge=5, le=1440)] = 60,
+    limit: Annotated[int, Query(ge=10, le=300)] = 120,
+) -> dict:
+    with SessionLocal() as session:
+        return agent_runs(session, minutes=minutes, limit=limit)
+
+
+@router.get("/agents/{agent_id}")
+def agent_details_endpoint(agent_id: str) -> dict:
+    with SessionLocal() as session:
+        details = agent_details(session, agent_id)
+    if details is None:
+        raise HTTPException(status_code=404, detail="Unknown agent")
+    return details
 
 
 class HeartbeatRequest(BaseModel):

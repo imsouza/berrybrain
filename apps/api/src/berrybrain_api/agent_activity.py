@@ -290,3 +290,185 @@ def _running_jobs(session: Session, now: datetime) -> list[dict[str, Any]]:
             }
         )
     return jobs
+
+
+AGENT_BY_ID = {agent.id: agent for agent in AGENTS}
+_FINISHED = (COMPLETED, FAILED, DEAD_LETTER)
+
+
+def _attempts_by_job(session: Session, job_ids: list[int]) -> dict[int, Any]:
+    """The last attempt of each job: its stage, provider, model and error."""
+    if not job_ids:
+        return {}
+    rows = session.execute(
+        select(
+            JobAttemptRecord.job_id,
+            JobAttemptRecord.stage,
+            JobAttemptRecord.resolved_provider,
+            JobAttemptRecord.resolved_model,
+            JobAttemptRecord.error_code,
+        )
+        .where(JobAttemptRecord.job_id.in_(job_ids))
+        .order_by(JobAttemptRecord.id)
+    )
+    return {row.job_id: row for row in rows}
+
+
+def _note_titles(session: Session, note_ids: set[int]) -> dict[int, str]:
+    note_ids = {note_id for note_id in note_ids if note_id}
+    if not note_ids:
+        return {}
+    return dict(
+        session.execute(
+            select(NoteRecord.id, NoteRecord.title).where(NoteRecord.id.in_(note_ids))
+        ).all()
+    )
+
+
+def _run(job: Any, attempt: Any, titles: dict[int, str], now: datetime) -> dict:
+    started = normalize_utc(job.started_at) if job.started_at else None
+    finished = normalize_utc(job.completed_at) if job.completed_at else None
+    duration = None
+    if started is not None:
+        duration = int(((finished or now) - started).total_seconds() * 1000)
+    error = (job.error_message or "").strip()
+    return {
+        "id": job.id,
+        "agent": _AGENT_BY_TYPE.get(job.type, "reader"),
+        "type": job.type,
+        "status": job.status,
+        "noteId": job.note_id or None,
+        "noteTitle": titles.get(job.note_id) or "",
+        "notePath": job.note_path,
+        "stage": attempt.stage if attempt else "",
+        "provider": attempt.resolved_provider if attempt else "",
+        "model": attempt.resolved_model if attempt else "",
+        "createdAt": serialize_datetime(job.created_at),
+        "startedAt": serialize_datetime(job.started_at),
+        "finishedAt": serialize_datetime(job.completed_at),
+        "durationMs": max(0, duration) if duration is not None else None,
+        "error": error[:240] if job.status in (FAILED, DEAD_LETTER) else "",
+    }
+
+
+def agent_runs(
+    session: Session, *, minutes: int = 60, limit: int = 120
+) -> dict[str, Any]:
+    """The runs of every agent that started in the last minutes, newest first.
+
+    A run is one job. Runs of the same note follow each other from agent to agent,
+    so the screen can draw the path of a note through the pipeline.
+    """
+    now = utc_now()
+    since = now - timedelta(minutes=minutes)
+    jobs = session.scalars(
+        select(JobRecord)
+        .where(
+            (JobRecord.started_at >= since.replace(tzinfo=None))
+            | JobRecord.status.in_([RUNNING, CANCEL_REQUESTED])
+        )
+        .where(JobRecord.started_at.is_not(None))
+        .order_by(JobRecord.started_at.desc(), JobRecord.id.desc())
+        .limit(limit)
+    ).all()
+    attempts = _attempts_by_job(session, [job.id for job in jobs])
+    titles = _note_titles(session, {job.note_id for job in jobs})
+    return {
+        "now": serialize_datetime(now),
+        "since": serialize_datetime(since),
+        "agents": [
+            {"id": agent.id, "name": agent.name, "role": agent.role} for agent in AGENTS
+        ],
+        "runs": [_run(job, attempts.get(job.id), titles, now) for job in jobs],
+    }
+
+
+def agent_details(session: Session, agent_id: str) -> dict[str, Any] | None:
+    """Everything about one agent: what it does now, what waits, what it did."""
+    agent = AGENT_BY_ID.get(agent_id)
+    if agent is None:
+        return None
+    now = utc_now()
+    live = next(
+        item for item in live_agents(session)["agents"] if item["id"] == agent_id
+    )
+    types = list(agent.job_types)
+    queue = session.scalars(
+        select(JobRecord)
+        .where(JobRecord.status == PENDING, JobRecord.type.in_(types))
+        .order_by(JobRecord.created_at, JobRecord.id)
+        .limit(8)
+    ).all()
+    recent = session.scalars(
+        select(JobRecord)
+        .where(JobRecord.status.in_(_FINISHED), JobRecord.type.in_(types))
+        .order_by(JobRecord.completed_at.desc(), JobRecord.id.desc())
+        .limit(25)
+    ).all()
+    since = (now - timedelta(hours=24)).replace(tzinfo=None)
+    day = session.execute(
+        select(
+            JobRecord.type,
+            JobRecord.status,
+            JobRecord.started_at,
+            JobRecord.completed_at,
+        ).where(
+            JobRecord.status.in_(_FINISHED),
+            JobRecord.type.in_(types),
+            JobRecord.completed_at >= since,
+        )
+    ).all()
+    durations = sorted(
+        (
+            normalize_utc(row.completed_at) - normalize_utc(row.started_at)
+        ).total_seconds()
+        for row in day
+        if row.started_at and row.completed_at and row.status == COMPLETED
+    )
+    by_type: dict[str, int] = {}
+    for row in day:
+        by_type[row.type] = by_type.get(row.type, 0) + 1
+    models: dict[tuple[str, str], int] = {}
+    for provider, model, count in session.execute(
+        select(
+            JobAttemptRecord.resolved_provider,
+            JobAttemptRecord.resolved_model,
+            func.count(),
+        )
+        .where(
+            JobAttemptRecord.job_type.in_(types), JobAttemptRecord.started_at >= since
+        )
+        .group_by(JobAttemptRecord.resolved_provider, JobAttemptRecord.resolved_model)
+    ):
+        if model:
+            models[(provider, model)] = models.get((provider, model), 0) + count
+    attempts = _attempts_by_job(session, [job.id for job in recent])
+    titles = _note_titles(session, {job.note_id for job in [*queue, *recent]})
+    completed = sum(1 for row in day if row.status == COMPLETED)
+    return {
+        **live,
+        "jobTypes": types,
+        "queue": [
+            {
+                "id": job.id,
+                "type": job.type,
+                "noteTitle": titles.get(job.note_id) or "",
+                "notePath": job.note_path,
+                "createdAt": serialize_datetime(job.created_at),
+            }
+            for job in queue
+        ],
+        "recent": [_run(job, attempts.get(job.id), titles, now) for job in recent],
+        "lastDay": {
+            "completed": completed,
+            "failed": len(day) - completed,
+            "medianSeconds": durations[len(durations) // 2] if durations else None,
+            "byType": dict(sorted(by_type.items(), key=lambda item: -item[1])),
+            "models": [
+                {"provider": provider, "model": model, "runs": count}
+                for (provider, model), count in sorted(
+                    models.items(), key=lambda item: -item[1]
+                )
+            ],
+        },
+    }
