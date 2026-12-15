@@ -46,6 +46,10 @@ All notable BerryBrain changes are documented here.
 - Show the last overview of Home at once after a reload, and open the graph
   without moving it twice.
 - Show a larger logo in the header of the public pages.
+- Let agents without work and the berry of Home greet and then rest within five
+  seconds; agents that work or wait keep moving. On a small computer, the idle
+  Home kept the browser busy half of the time, and Settings opened 100 ms later
+  than in 1.5.3.
 - Send security headers with every page: no other site can show BerryBrain in
   a frame (clickjacking), files keep their type, and only the microphone may be
   used. The containers of BerryBrain cannot gain privileges.

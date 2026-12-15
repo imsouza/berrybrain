@@ -60,9 +60,10 @@ function StoryTimeline({ track, wide, still }: { track: RefObject<HTMLElement | 
       if (screens.length) end.observe(screens[screens.length - 1]);
     };
     watch();
-    // The later screens come in their own file and can arrive after this runs.
+    // The later screens come in their own file and can arrive after this runs. They are
+    // children of the track: the animations inside the screens need not be watched.
     const arrivals = new MutationObserver(watch);
-    arrivals.observe(root, { childList: true, subtree: true });
+    arrivals.observe(root, { childList: true });
     return () => {
       arrivals.disconnect();
       observer.disconnect();

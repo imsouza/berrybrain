@@ -1516,12 +1516,10 @@ function PerformanceModeChoice() {
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   const { area, query } = useContext(SettingsFilterContext);
   const areas = SECTION_AREAS[title] || ["General"];
+  if (!areas.includes(area)) return null;
+  // The text of a section is read only for a search: it walks all its fields.
   const normalizedQuery = query.trim().toLowerCase();
-  const searchable = `${title} ${description} ${reactNodeText(children)}`.toLowerCase();
-  if (
-    !areas.includes(area) ||
-    (normalizedQuery && !searchable.includes(normalizedQuery))
-  ) {
+  if (normalizedQuery && !`${title} ${description} ${reactNodeText(children)}`.toLowerCase().includes(normalizedQuery)) {
     return null;
   }
   return (

@@ -507,21 +507,31 @@ button.bb-chip[aria-pressed="true"] { background: var(--color-foreground); color
   background: color-mix(in srgb, var(--color-panel) 94%, var(--color-accent-soft));
 }
 
-.bb-brain-hero::after {
+/* The berry grows into place, breathes once and rests: decoration that moves for more
+   than five seconds pulls the eye from the page (WCAG 2.2.2) and, without a graphics
+   card, keeps the browser drawing. The two movements belong to two boxes: on one box,
+   two transform animations keep the second one off the compositor. */
+.bb-brain-hero > .bb-brain-hero__berry {
   position: absolute;
+  z-index: 0;
   right: clamp(1rem, 4vw, 3.5rem);
   bottom: -2.25rem;
   width: clamp(9rem, 18vw, 15rem);
   height: clamp(9rem, 18vw, 15rem);
+  pointer-events: none;
+  transform-origin: 50% 80%;
+  animation: bb-berry-in 1.1s var(--ease-spring) backwards;
+}
+.bb-brain-hero__berry::after {
+  position: absolute;
+  inset: 0;
   background: color-mix(in srgb, var(--color-accent) 11%, transparent);
   content: "";
   mask: url("../../public/iconelogo.png") center / contain no-repeat;
   -webkit-mask: url("../../public/iconelogo.png") center / contain no-repeat;
-  pointer-events: none;
   transform-origin: 50% 80%;
-  animation: bb-berry-in 1.1s var(--ease-spring) both, bb-berry-float 9s ease-in-out 1.1s infinite;
+  animation: bb-berry-float 3.6s ease-in-out 1.1s;
 }
-/* The berry grows into place, then breathes slowly. */
 @keyframes bb-berry-in { from { opacity: 0; transform: translateY(24px) rotate(-10deg) scale(0.82); } }
 @keyframes bb-berry-float { 0%, 100% { transform: none; } 50% { transform: translateY(-6px) rotate(2deg); } }
 
@@ -583,7 +593,7 @@ button.bb-chip[aria-pressed="true"] { background: var(--color-foreground); color
 
 @media (max-width: 640px) {
   .bb-brain-hero { padding: 1.25rem; }
-  .bb-brain-hero::after {
+  .bb-brain-hero > .bb-brain-hero__berry {
     right: -1rem;
     bottom: 0.5rem;
     width: 8rem;
@@ -679,6 +689,11 @@ button.bb-chip[aria-pressed="true"] { background: var(--color-foreground); color
 .bb-sprite.bb-sprite--finished .bb-sprite-body { animation: bb-sprite-jump 0.5s steps(3) 3; }
 .bb-sprite-stars rect { animation: bb-sprite-dot 0.5s linear infinite; }
 .bb-sprite-stars rect:nth-child(2) { animation-delay: -0.2s; }
+/* An agent without work says hello, one bob and one blink, then rests within five
+   seconds (WCAG 2.2.2): endless movement of a resting agent would keep a weak computer
+   drawing all the time and pull the eye from the page. Agents that work or wait for
+   work keep moving: that movement is the news. */
+.bb-sprite:is([data-state="idle"], [data-state="paused"], [data-state="offline"]) :is(.bb-sprite-open, .bb-sprite-closed, .bb-sprite-body, .bb-sprite-sleep) { animation-iteration-count: 1; }
 /* Agents that do the same thing must not move like one machine. */
 .bb-agent:nth-child(2n) { --bb-sprite-offset: -0.37s; }
 .bb-agent:nth-child(3n) { --bb-sprite-offset: -1.9s; }

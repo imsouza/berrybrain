@@ -205,7 +205,8 @@ test.describe("Authenticated workspace quality", () => {
         await route.continue();
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      // Long enough for a slow machine to show the creating state before the answer.
+      await new Promise((resolve) => setTimeout(resolve, 900));
       await route.fulfill({
         status: 201,
         contentType: "application/json",

@@ -482,6 +482,7 @@ function HomeHeader({
   if (!summary) {
     return (
       <header className="bb-brain-hero">
+        <span className="bb-brain-hero__berry" aria-hidden="true" />
         {head}
         <div className="bb-rise mt-6 max-w-3xl" style={{ "--i": 3 } as React.CSSProperties}>{children}</div>
         <div className="mt-4 flex gap-2" aria-hidden="true">
@@ -503,6 +504,7 @@ function HomeHeader({
   const workerOk = summary.status.worker === "running" || summary.status.worker === "online";
   return (
     <header className="bb-brain-hero">
+      <span className="bb-brain-hero__berry" aria-hidden="true" />
       {head}
       <div className="bb-rise mt-6 max-w-3xl" style={{ "--i": 3 } as React.CSSProperties}>{children}</div>
       <ul className="bb-rise mt-4 flex flex-wrap items-center gap-2" style={{ "--i": 4 } as React.CSSProperties} aria-label="System status">
