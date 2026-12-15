@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import localFont from "next/font/local";
 import { useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { APP_VERSION, PublicShell } from "@/components/public-site/public-pages";
@@ -13,17 +12,11 @@ import "./landing.css";
 const StoryScenery = dynamic(() => import("./story").then((module) => module.StoryScenery));
 const StoryScreens = dynamic(() => import("./story").then((module) => module.StoryScreens));
 
-/*
- * The typeface of the brand: without it, each computer shows the big titles in another one.
- * Its name comes from this constant. "inter" would also replace the font of the navbar.
- */
-const landingFont = localFont({ src: "./fonts/inter-latin.woff2", weight: "100 900", variable: "--font-landing", display: "swap" });
-
 export function LandingPage() {
   const track = useRef<HTMLDivElement>(null);
   return (
     <PublicShell berry={false}>
-      <div className={`bb-landing ${landingFont.variable}`}>
+      <div className="bb-landing">
         <StoryScenery track={track} />
         <div ref={track} className="bb-story">
           <section id="welcome" className="bb-scene bb-scene--welcome">

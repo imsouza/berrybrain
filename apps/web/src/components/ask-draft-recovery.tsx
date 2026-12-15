@@ -212,7 +212,7 @@ export function AskDraftRecovery({ apiUrl }: { apiUrl: string }) {
                 <>
                   <button
                     type="button"
-                    className="bb-action border-danger/50 px-2 py-1 text-[11px] font-medium text-danger"
+                    className="bb-action border-danger/50 px-2 py-1 text-2xs font-medium text-danger"
                     disabled={deletingId !== null || deletingAll}
                     onClick={() => void deleteDraft(draft)}
                   >
@@ -220,7 +220,7 @@ export function AskDraftRecovery({ apiUrl }: { apiUrl: string }) {
                   </button>
                   <button
                     type="button"
-                    className="bb-action px-2 py-1 text-[11px]"
+                    className="bb-action px-2 py-1 text-2xs"
                     disabled={deletingId !== null || deletingAll}
                     onClick={() => setConfirmDeleteId(null)}
                   >
@@ -230,7 +230,7 @@ export function AskDraftRecovery({ apiUrl }: { apiUrl: string }) {
               ) : (
                 <button
                   type="button"
-                  className="bb-action px-2 py-1 text-[11px] text-muted hover:border-danger/40 hover:text-danger"
+                  className="bb-action px-2 py-1 text-2xs text-muted hover:border-danger/40 hover:text-danger"
                   disabled={deletingId !== null || deletingAll}
                   onClick={() => {
                     setConfirmDeleteAll(false);

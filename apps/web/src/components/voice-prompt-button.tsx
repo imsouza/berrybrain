@@ -46,7 +46,7 @@ export function VoicePromptButton({
         {voice.error || (voice.state === "requesting" ? "Requesting microphone access" : voice.listening ? "Listening" : "")}
       </span>
       {voice.error && (
-        <span role="status" className="absolute right-0 top-full z-[70] mt-2 w-72 rounded-md border border-border bg-panel px-3 py-2 text-left text-[11px] leading-4 text-foreground">
+        <span role="status" className="absolute right-0 top-full z-[70] mt-2 w-72 rounded-md border border-border bg-panel px-3 py-2 text-left text-2xs leading-4 text-foreground">
           <span className="block">{voice.error}</span>
           {voice.secureUrl && (
             <a className="mt-2 inline-flex font-semibold text-accent hover:text-accent-hover" href={voice.secureUrl}>

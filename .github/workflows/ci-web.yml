@@ -44,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Web unit regressions
-        run: node --test scripts/poll-resource.test.mjs scripts/manual-insight-highlight.test.mjs scripts/ask-markdown.test.mjs scripts/app-route.test.mjs
+        run: node --test scripts/poll-resource.test.mjs scripts/manual-insight-highlight.test.mjs scripts/ask-markdown.test.mjs scripts/app-route.test.mjs scripts/dates.test.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Lint

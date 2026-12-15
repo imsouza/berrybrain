@@ -2,6 +2,7 @@
 
 import { GUIDE_STEPS, getLang, t } from "@/i18n";
 import { useWorkspace } from "@/contexts/workspace-context";
+import { Dialog } from "@/components/ui/dialog";
 
 type GuidePanelProps = {
   open?: boolean;
@@ -17,55 +18,42 @@ export function GuidePanel({ open, onClose, onViewTour }: GuidePanelProps) {
   const steps = GUIDE_STEPS[getLang()] || GUIDE_STEPS.en;
 
   return (
-    <div className="fixed inset-0 z-[80] grid place-items-center bg-background/70 p-4 backdrop-blur-sm">
-      <div className="bb-card bb-card--elevated flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border/40 px-6 py-4">
-          <h2 className="text-base font-semibold text-foreground">{t("guideTitle")}</h2>
+    <Dialog
+      title={t("guideTitle")}
+      description="How BerryBrain works, step by step."
+      closeLabel="Close guide"
+      onClose={handleClose}
+      bodyClassName="!pt-5"
+      footer={(
+        <>
           <button
-            onClick={handleClose}
-            className="rounded-lg p-1.5 text-muted hover:bg-surface hover:text-foreground"
-            aria-label="Close"
-          >
-            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-          </button>
-        </div>
-
-        <div className="space-y-6 overflow-y-auto px-6 py-5">
-          {steps.map((step) => (
-            <div key={step.num}>
-              <div className="mb-1.5 flex items-center gap-2">
-                <span className="grid size-5 place-items-center rounded-full bg-accent text-[10px] font-semibold text-white">
-                  {step.num}
-                </span>
-                <h3 className="text-sm font-semibold text-foreground">{step.title}</h3>
-              </div>
-              <div
-                className="pl-7 text-xs leading-relaxed text-muted [&_code]:rounded [&_code]:bg-surface [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_kbd]:rounded [&_kbd]:bg-surface [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:text-[10px] [&_strong]:text-foreground"
-                dangerouslySetInnerHTML={{ __html: step.html }}
-              />
-            </div>
-          ))}
-        </div>
-
-        <div className="flex items-center justify-between border-t border-border/40 px-6 py-4">
-          <button
+            type="button"
             onClick={() => {
               handleClose();
               if (onViewTour) onViewTour();
               else window.dispatchEvent(new Event("bb:open-tour"));
             }}
-            className="bb-action px-4 py-1.5 text-xs font-medium"
+            className="bb-action mr-auto h-10 px-4 text-sm"
           >
             {t("guideViewTour")}
           </button>
-          <button
-            onClick={handleClose}
-            className="bb-action px-4 py-1.5 text-xs font-medium"
-          >
+          <button type="button" onClick={handleClose} className="bb-action bb-action--primary h-10 px-5 text-sm font-semibold">
             {t("guideClose")}
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    >
+      <ol className="space-y-6">
+        {steps.map((step) => (
+          <li key={step.num} className="bb-guide-step">
+            <span className="bb-guide-step__num" aria-hidden="true">{step.num}</span>
+            <div className="min-w-0">
+              <h3 className="text-[0.9375rem] font-semibold text-foreground">{step.title}</h3>
+              <div className="bb-guide-step__text" dangerouslySetInnerHTML={{ __html: step.html }} />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Dialog>
   );
 }

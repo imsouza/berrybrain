@@ -51,10 +51,10 @@ test("Alerts counts unread items and opening does not dismiss them", async ({ pa
   const badge = page.getByRole("button", { name: "Notifications", exact: true });
   await expect(badge).toContainText("7");
   await badge.click();
-  await expect(page.getByRole("heading", { name: "Alerts 7 unread" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notifications 7 unread" })).toBeVisible();
   await expect(badge).toContainText("7");
   await page.getByRole("button", { name: "Mark all as read" }).click();
-  await expect(page.getByRole("heading", { name: "Alerts 0 unread" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Notifications 0 unread" })).toBeVisible();
   await expect(badge).not.toContainText("7");
 });
 
@@ -76,7 +76,8 @@ test("Notifications page sends CSRF and keeps unread state after a rejected writ
   const markAll = page.getByRole("button", { name: "Mark all as read" });
   await expect(markAll).toBeVisible();
   await markAll.click();
-  await expect(page.getByRole("status")).toContainText("Could not mark notifications as read.");
+  // Next.js keeps an empty alert of its own for route changes.
+  await expect(page.getByRole("alert").filter({ hasText: "Could not mark notifications as read." })).toBeVisible();
   await expect(markAll).toBeVisible();
   rejectWrite = false;
   await markAll.click();
@@ -106,7 +107,7 @@ test("activity loads; monitor finds old dead letters independently of optional e
   await page.goto("/activity");
   await expect(page.getByText("Event visible", { exact: true })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Navigation" })).toBeVisible();
-  await page.goto("/brain?monitor=open");
+  await page.goto("/brain?monitor=jobs");
   await page.getByRole("button", { name: /Failed/ }).click();
   await expect(page.getByText("Model not found", { exact: false })).toBeVisible();
 });

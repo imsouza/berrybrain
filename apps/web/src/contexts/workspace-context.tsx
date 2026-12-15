@@ -1,9 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AutosaveStatus, Insight, JobSummary, NoteDetail, NoteSummary, Stats, Toast } from "@/types";
+import type { AutosaveStatus, Insight, JobSummary, NoteDetail, NoteSummary, Stats, Toast, ViewMode } from "@/types";
 import { acknowledgeDraft, adoptRenamedHeading, draftKey, forgetDraft, keepDraft, readDraft } from "@/lib/pending-drafts";
 import { readResource } from "@/lib/read-resource";
+import { askConfirmation, askText } from "@/components/ui/ask-user";
+import { readCsrf } from "@/lib/csrf";
 
 export function getApiUrl() {
   const env = process.env.NEXT_PUBLIC_BERRYBRAIN_API_URL;
@@ -22,11 +24,6 @@ export function appRoute(path: string) {
   return path.slice(basePath.length) || "/";
 }
 function encode(path: string) { return path.split("/").map(encodeURIComponent).join("/"); }
-function readCsrf(): string {
-  if (typeof document === "undefined") return "";
-  const match = document.cookie.match(/(?:^|;\s*)bb_csrf=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : "";
-}
 export function apiFetch(input: string, init: RequestInit = {}) {
   const method = (init.method || "GET").toUpperCase();
   const headers = new Headers(init.headers);
@@ -38,13 +35,13 @@ export function apiFetch(input: string, init: RequestInit = {}) {
 }
 let _tid = 0;
 
-export type MonitorTab = "agents" | "jobs" | "usage" | "health" | "logs" | "stats";
+export type MonitorTab = "live" | "agents" | "jobs" | "usage" | "health" | "logs" | "stats";
 
 type Ctx = {
   api: string;
   demo: boolean;
-  notes: NoteSummary[]; stats: Stats | null; jobs: JobSummary[];
-  active: NoteDetail | null; draft: string; autosave: AutosaveStatus; viewMode: "edit" | "preview" | "split";
+  notes: NoteSummary[]; notesLoaded: boolean; stats: Stats | null; jobs: JobSummary[];
+  active: NoteDetail | null; draft: string; autosave: AutosaveStatus; viewMode: ViewMode;
   insights: Insight[];
   sidebarWidth: number; rightOpen: boolean;
   cmdOpen: boolean; monitorOpen: boolean; settingsOpen: boolean; graphOpen: boolean; askRequested: boolean; askQuery: string; guideOpen: boolean; notificationsOpen: boolean;
@@ -52,7 +49,7 @@ type Ctx = {
   creatingDraft: boolean;
   saveConflict: { currentContent: string; currentContentHash: string } | null;
   toasts: Toast[];
-  setDraft: (v: string) => void; setViewMode: (v: "edit" | "preview" | "split") => void;
+  setDraft: (v: string) => void; setViewMode: (v: ViewMode) => void;
   setSidebarWidth: (w: number) => void; setRightOpen: (v: boolean) => void;
   setCmdOpen: (v: boolean) => void; setMonitorOpen: (v: boolean, tab?: MonitorTab) => void; monitorTab: MonitorTab; setSettingsOpen: (v: boolean) => void; setGraphOpen: (v: boolean) => void; openAsk: (query?: string) => void; consumeAskRequest: () => void; setGuideOpen: (v: boolean) => void; setNotificationsOpen: (v: boolean) => void;
   setFocusedFolder: (folder: string | null) => void;
@@ -68,6 +65,8 @@ export function useWorkspace() { return useContext(C); }
 export function WorkspaceProvider({ children, demo = false }: { children: ReactNode; demo?: boolean }) {
   const api = useMemo(() => demo ? "__demo__" : getApiUrl(), [demo]);
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  /** False until the first page of notes answered: an empty list before it means nothing yet. */
+  const [notesLoaded, setNotesLoaded] = useState(false);
   const [active, setActive] = useState<NoteDetail | null>(null);
   const [draft, setDraft] = useState("");
   const [jobs, setJobs] = useState<JobSummary[]>([]);
@@ -77,11 +76,11 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
   const [sidebarWidth, setSidebarWidth] = useState(() => typeof window === "undefined" ? 280 : Number(localStorage.getItem("bb_sidebar_w") || 280));
   const [rightOpen, setRightOpen] = useState(false);
   const [autosave, setAutosave] = useState<AutosaveStatus>("saved");
-  const [viewMode, setViewMode] = useState<"edit" | "preview" | "split">("edit");
+  const [viewMode, setViewMode] = useState<ViewMode>("edit");
   const [cmdOpen, setCmdOpen] = useState(false);
   const [monitorOpen, setMonitorVisible] = useState(false);
-  const [monitorTab, setMonitorTab] = useState<MonitorTab>("jobs");
-  const setMonitorOpen = useCallback((open: boolean, tab: MonitorTab = "jobs") => {
+  const [monitorTab, setMonitorTab] = useState<MonitorTab>("live");
+  const setMonitorOpen = useCallback((open: boolean, tab: MonitorTab = "live") => {
     setMonitorTab(tab);
     setMonitorVisible(open);
   }, []);
@@ -121,9 +120,10 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
             const page: { notes: NoteSummary[]; nextOffset?: number | null } = await readResource(`${api}/api/v1/notes?limit=200&offset=${offset}`);
             notes.push(...(page.notes || []));
             setNotes([...notes]);
+            setNotesLoaded(true);
             offset = page.nextOffset ?? null;
           }
-        })(),
+        })().finally(() => setNotesLoaded(true)),
         readResource(`${api}/api/v1/jobs?limit=8`).then(data => setJobs(data.jobs || [])),
         readResource(`${api}/api/v1/monitor/stats`).then(setStats),
         readResource(`${api}/api/v1/insights?limit=5`).then(data => setInsights(data.insights || [])),
@@ -296,7 +296,11 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
   }
 
   async function deleteActive() {
-    if (mutationRef.current || !active || !confirm(`Delete ${active.path}?`)) return;
+    if (mutationRef.current || !active) return;
+    const sure = await askConfirmation({
+      title: `Delete "${active.title}"?`, text: `The file ${active.path} leaves your vault. Its place in the graph is recalculated.`, action: "Delete note", danger: true,
+    });
+    if (!sure || mutationRef.current || activeRef.current?.path !== active.path) return;
     if (demo) {
       toast("Demo mode is read-only.", "info");
       return;
@@ -362,8 +366,8 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
 
   async function renameNote() {
     if (mutationRef.current || !active) return;
-    const newTitle = window.prompt("New title:", active.title);
-    if (!newTitle || newTitle === active.title) return;
+    const newTitle = await askText({ title: "Rename note", label: "Title", value: active.title, action: "Rename" });
+    if (!newTitle || newTitle === active.title || mutationRef.current) return;
     if (demo) {
       toast("Demo mode is read-only.", "info");
       return;
@@ -487,7 +491,7 @@ export function WorkspaceProvider({ children, demo = false }: { children: ReactN
   }, [active, closeNote, cmdOpen, save]);
 
   return (
-    <C.Provider value={{ api, demo, notes, stats, jobs, active, draft, autosave, viewMode, insights, sidebarWidth, rightOpen, graphOpen, askRequested, askQuery, guideOpen, cmdOpen, monitorOpen, monitorTab, settingsOpen, notificationsOpen, focusedFolder, creatingDraft, saveConflict, toasts, setDraft: handleDraft, setViewMode, setSidebarWidth, setRightOpen, setCmdOpen, setMonitorOpen, setSettingsOpen, setGraphOpen, openAsk: (query = "") => { setAskQuery(query.trim()); setAskRequested(true); setGraphOpen(true); }, consumeAskRequest: () => { setAskRequested(false); setAskQuery(""); }, setGuideOpen, setNotificationsOpen, setFocusedFolder, openNote, closeNote, save, resolveSaveConflict, download, renameNote, createDraft, deleteActive, scanVault, loadAll, toast }}>
+    <C.Provider value={{ api, demo, notes, notesLoaded, stats, jobs, active, draft, autosave, viewMode, insights, sidebarWidth, rightOpen, graphOpen, askRequested, askQuery, guideOpen, cmdOpen, monitorOpen, monitorTab, settingsOpen, notificationsOpen, focusedFolder, creatingDraft, saveConflict, toasts, setDraft: handleDraft, setViewMode, setSidebarWidth, setRightOpen, setCmdOpen, setMonitorOpen, setSettingsOpen, setGraphOpen, openAsk: (query = "") => { setAskQuery(query.trim()); setAskRequested(true); setGraphOpen(true); }, consumeAskRequest: () => { setAskRequested(false); setAskQuery(""); }, setGuideOpen, setNotificationsOpen, setFocusedFolder, openNote, closeNote, save, resolveSaveConflict, download, renameNote, createDraft, deleteActive, scanVault, loadAll, toast }}>
       {children}
       {creatingDraft && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-background/60 backdrop-blur-sm">

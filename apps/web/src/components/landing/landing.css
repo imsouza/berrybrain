@@ -11,8 +11,6 @@ html:has(.bb-story) {
 }
 html:has(.bb-story) footer { scroll-snap-align: end; }
 
-.bb-landing { font-family: var(--font-landing), var(--font-ui); }
-
 /* ---------- The berry ---------- */
 
 .bb-berry-layer {

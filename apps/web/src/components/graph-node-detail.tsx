@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Focus, Home } from "lucide-react";
+import { askConfirmation } from "@/components/ui/ask-user";
+import { ArrowLeft, FileText, Focus, Home, Quote } from "lucide-react";
 import { apiFetch, appPath, useWorkspace } from "@/contexts/workspace-context";
 import { humanNodeType, humanOrigin, humanStatus } from "./graph-formatters";
 
@@ -213,7 +214,9 @@ export function GraphNodeDetail({ nodeId }: { nodeId: number }) {
 
   async function deleteNode() {
     if (!node || node.type === "note" || deleting) return;
-    if (!window.confirm(`Delete "${node.title || node.label}" and its relationships? This cannot be undone.`)) return;
+    if (!await askConfirmation({
+      title: `Delete "${node.title || node.label}"?`, text: "Its relationships are deleted too. This cannot be undone.", action: "Delete node", danger: true,
+    })) return;
     setDeleting(true);
     setFeedback("Deleting node and scheduling graph recalculation...");
     try {
@@ -234,9 +237,19 @@ export function GraphNodeDetail({ nodeId }: { nodeId: number }) {
     }
   }
 
-  if (loading) return <main className="min-h-0 flex-1 overflow-y-auto p-6 text-sm text-muted">Loading node...</main>;
+  if (loading) return (
+    <main className="min-h-0 flex-1 overflow-y-auto px-5 py-8 sm:px-8" aria-busy="true">
+      <div className="mx-auto max-w-7xl space-y-4">
+        <span className="sr-only">Loading node...</span>
+        <div className="bb-skeleton h-8 w-80 max-w-full" />
+        <div className="bb-skeleton h-24 w-full max-w-3xl" />
+        <div className="bb-skeleton h-40 w-full max-w-3xl" />
+      </div>
+    </main>
+  );
   if (!node) return <main className="min-h-0 flex-1 overflow-y-auto p-6 text-sm text-danger">{feedback || "Node unavailable."}</main>;
 
+  const evidence = evidenceItems(node.sourceEvidence);
   const confidence: ConfidenceInterval | undefined = ["concept", "entity", "topic", "context", "insight", "gap", "study_path"].includes(node.type)
     ? node.confidenceInterval
     : { method: "not_applicable" };
@@ -245,29 +258,29 @@ export function GraphNodeDetail({ nodeId }: { nodeId: number }) {
       <header className="border-b border-border/60 px-5 py-5 sm:px-8">
         <div className="mx-auto max-w-7xl">
           <nav className="mb-5 flex flex-wrap items-center gap-2" aria-label="Node navigation">
-            <button className="bb-action flex h-9 items-center gap-2 px-3 text-xs" onClick={() => backToGraph()}><ArrowLeft className="size-4" />Back to Graph</button>
-            <button className="bb-action flex h-9 items-center gap-2 px-3 text-xs" onClick={focusInGraph}><Focus className="size-4" />Focus in Graph</button>
-            <button className="bb-action flex h-9 items-center gap-2 px-3 text-xs" onClick={() => { window.location.href = appPath("/brain"); }}><Home className="size-4" />Back to Home</button>
+            <button type="button" className="bb-action h-9 gap-2 px-3 text-sm" onClick={() => backToGraph()}><ArrowLeft className="size-4" aria-hidden="true" />Back to Graph</button>
+            <button type="button" className="bb-action bb-action--quiet h-9 gap-2 px-3 text-sm" onClick={focusInGraph}><Focus className="size-4" aria-hidden="true" />Focus in Graph</button>
+            <button type="button" className="bb-action bb-action--quiet h-9 gap-2 px-3 text-sm" onClick={() => { window.location.href = appPath("/brain"); }}><Home className="size-4" aria-hidden="true" />Back to Home</button>
           </nav>
           <div className="flex flex-col items-start justify-between gap-5 sm:flex-row">
           <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase text-accent">{humanNodeType(node.type)}</div>
-            <h1 className="mt-1 break-words text-2xl font-semibold text-foreground">{node.title || node.label}</h1>
-            <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted">
-              <span>{humanStatus(node.status)}</span><span>·</span>
-              <span>{humanOrigin(node.createdBy)}</span><span>·</span>
-              <span>{node.semanticState || "pending"}</span>
+            <span className="bb-chip !text-accent">{humanNodeType(node.type)}</span>
+            <h1 className="mt-3 break-words text-[1.875rem] font-semibold leading-tight tracking-[-0.02em] text-foreground">{node.title || node.label}</h1>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+              <span className="flex items-center gap-1.5"><span className="bb-dot" style={{ color: node.status === "confirmed" ? "var(--color-success)" : node.status === "ignored" ? "var(--color-muted-soft)" : "var(--color-warning)" }} aria-hidden="true" />{humanStatus(node.status)}</span>
+              <span>Made by {humanOrigin(node.createdBy).toLowerCase()}</span>
+              <span>Analysis {sentence(node.semanticState || "pending").toLowerCase()}</span>
             </div>
           </div>
           <div className="flex w-full shrink-0 flex-wrap gap-2 sm:w-auto sm:justify-end">
             {node.type === "insight" && node.status === "suggested" && <>
-              <button className="bb-action bb-action--primary h-9 px-4 text-xs font-semibold" disabled={decisionLoading} onClick={() => decideInsight("confirm")}>Accept insight</button>
-              <button className="bb-action h-9 px-4 text-xs font-semibold" disabled={decisionLoading} onClick={() => decideInsight("ignore")}>Reject insight</button>
+              <button className="bb-action bb-action--primary h-9 px-4 text-sm font-semibold" disabled={decisionLoading} onClick={() => decideInsight("confirm")}>Accept insight</button>
+              <button className="bb-action h-9 px-4 text-sm" disabled={decisionLoading} onClick={() => decideInsight("ignore")}>Reject insight</button>
             </>}
-            <button className="bb-action bb-action--primary h-9 px-4 text-xs font-semibold" onClick={editCurrent}>
+            <button className="bb-action bb-action--primary h-9 px-4 text-sm font-semibold" onClick={editCurrent}>
               {node.type === "note" ? "Edit note" : "Edit node"}
             </button>
-            {node.type !== "note" && <button className="bb-action h-9 px-4 text-xs font-semibold text-danger" disabled={deleting} onClick={deleteNode}>{deleting ? "Deleting..." : "Delete node"}</button>}
+            {node.type !== "note" && <button type="button" className="bb-action bb-action--danger h-9 px-4 text-sm" disabled={deleting} onClick={deleteNode}>{deleting ? "Deleting..." : "Delete node"}</button>}
           </div>
           </div>
         </div>
@@ -290,22 +303,39 @@ export function GraphNodeDetail({ nodeId }: { nodeId: number }) {
               <div className="mt-4 flex gap-2"><button className="bb-action bb-action--primary px-4 py-2 text-xs" disabled={saving} onClick={save}>{saving ? "Validating..." : "Save"}</button><button className="bb-action px-4 py-2 text-xs" onClick={() => setEditing(false)}>Cancel</button></div>
             </section>
           ) : (
-            <section><h2 className="mb-3 text-sm font-semibold text-foreground">Meaning in context</h2><p className="whitespace-pre-wrap text-sm leading-7 text-foreground/85">{node.aiSummary || node.summary || "Summary not generated."}</p>{node.aiContext && <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-muted">{node.aiContext}</p>}</section>
+            <section><h2 className="mb-3 text-[0.9375rem] font-semibold text-foreground">Meaning in context</h2><p className="whitespace-pre-wrap text-sm leading-7 text-foreground/85">{node.aiSummary || node.summary || "Summary not generated."}</p>{node.aiContext && <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-muted">{node.aiContext}</p>}</section>
           )}
 
-          <section className="border-t border-border/60 pt-7"><h2 className="mb-3 text-sm font-semibold text-foreground">Evidence and provenance</h2><p className="whitespace-pre-wrap break-words text-sm leading-7 text-muted">{node.sourceEvidence || "No source evidence recorded."}</p><div className="mt-4 text-xs text-muted">Source: {node.source || "system"} · Provider: {node.provider || "local"} · Model: {node.model || "not recorded"}</div></section>
+          <section className="border-t border-border/60 pt-7">
+            <h2 className="mb-3 text-[0.9375rem] font-semibold text-foreground">Evidence and provenance</h2>
+            {evidence.length ? (
+              <ul className="space-y-2">
+                {evidence.map((item, index) => (
+                  <li key={`${index}-${item}`} className="flex items-start gap-3 rounded-[var(--radius-control)] bg-surface px-3.5 py-2.5 text-sm leading-6 text-foreground/85">
+                    {/\.md$/i.test(item) ? <FileText className="mt-1 size-4 shrink-0 text-muted" aria-hidden="true" /> : <Quote className="mt-1 size-4 shrink-0 text-muted" aria-hidden="true" />}
+                    <span className="min-w-0 break-words">{/\.md$/i.test(item) ? <span className="font-mono text-[0.8125rem]">{item}</span> : item}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted">No source evidence recorded.</p>}
+            <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              <div className="flex gap-1.5"><dt className="text-muted">Source</dt><dd className="text-foreground">{sentence(node.source || "system")}</dd></div>
+              <div className="flex gap-1.5"><dt className="text-muted">Provider</dt><dd className="text-foreground">{sentence(node.provider || "local")}</dd></div>
+              <div className="flex gap-1.5"><dt className="text-muted">Model</dt><dd className="text-foreground">{node.model || "Not recorded"}</dd></div>
+            </dl>
+          </section>
 
-          {semanticAnalysis?.analysis && <section className="border-t border-border/60 pt-7"><h2 className="mb-3 text-sm font-semibold text-foreground">Semantic analysis</h2><div className="space-y-4 text-sm leading-7 text-foreground/85">{semanticAnalysis.analysis.meaning_in_context && <p>{semanticAnalysis.analysis.meaning_in_context}</p>}{semanticAnalysis.analysis.use_in_notes && <p>{semanticAnalysis.analysis.use_in_notes}</p>}{semanticAnalysis.analysis.why_it_matters_here && <p>{semanticAnalysis.analysis.why_it_matters_here}</p>}</div></section>}
+          {semanticAnalysis?.analysis && <section className="border-t border-border/60 pt-7"><h2 className="mb-3 text-[0.9375rem] font-semibold text-foreground">Semantic analysis</h2><div className="space-y-4 text-sm leading-7 text-foreground/85">{semanticAnalysis.analysis.meaning_in_context && <p>{semanticAnalysis.analysis.meaning_in_context}</p>}{semanticAnalysis.analysis.use_in_notes && <p>{semanticAnalysis.analysis.use_in_notes}</p>}{semanticAnalysis.analysis.why_it_matters_here && <p>{semanticAnalysis.analysis.why_it_matters_here}</p>}</div></section>}
 
           <RelationshipSection title="Outgoing relationships" items={outbound} />
           <RelationshipSection title="Incoming relationships" items={inbound} />
         </div>
 
         <aside className="space-y-6 border-t border-border/60 pt-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-          {confidence?.method !== "not_applicable" && <section><h2 className="mb-3 text-sm font-semibold text-foreground">Evidence support</h2>{confidence?.method === "empirical-bernstein-bounded-signals-v1" ? <p className="text-xs text-muted">Legacy interval midpoint. Recalculate from recorded observations before interpreting this value.</p> : confidence?.sampleSize && typeof confidence.score === "number" ? <><div className="text-2xl font-semibold text-foreground">{Math.round(confidence.score * 100)}%</div><p className="mt-1 text-xs text-muted">Mean of recorded signals, not probability of truth.</p>{confidence.lower != null && confidence.upper != null && <div className="mt-1 text-xs text-muted">Descriptive uncertainty: {Math.round(confidence.lower * 100)}%–{Math.round(confidence.upper * 100)}%. Coverage is not calibrated.</div>}<div className="mt-2 text-[11px] text-muted">{confidence.method} · {confidence.sampleSize} signals</div>{confidence.observations?.map(signal => <div key={signal.source} className="mt-1 break-words text-[11px] text-muted">{signal.source}: {Math.round(signal.score * 100)}%</div>)}</> : <p className="text-xs text-muted">No scored evaluation available. This does not mean a job is queued. Check Analysis state below.</p>}</section>}
+          {confidence?.method !== "not_applicable" && <section><h2 className="mb-3 text-sm font-semibold text-foreground">Evidence support</h2>{confidence?.method === "empirical-bernstein-bounded-signals-v1" ? <p className="text-xs text-muted">Legacy interval midpoint. Recalculate from recorded observations before interpreting this value.</p> : confidence?.sampleSize && typeof confidence.score === "number" ? <><div className="text-2xl font-semibold text-foreground">{Math.round(confidence.score * 100)}%</div><p className="mt-1 text-xs text-muted">Mean of recorded signals, not probability of truth.</p>{confidence.lower != null && confidence.upper != null && <div className="mt-1 text-xs text-muted">Descriptive uncertainty: {Math.round(confidence.lower * 100)}%–{Math.round(confidence.upper * 100)}%. Coverage is not calibrated.</div>}<div className="mt-2 text-xs text-muted">{confidence.method} · {confidence.sampleSize} signals</div>{confidence.observations?.map(signal => <div key={signal.source} className="mt-1 break-words text-xs text-muted">{signal.source}: {Math.round(signal.score * 100)}%</div>)}</> : <p className="text-xs text-muted">No scored evaluation available. This does not mean a job is queued. Check Analysis state below.</p>}</section>}
           <section className="border-t border-border/60 pt-5"><h2 className="mb-3 text-sm font-semibold text-foreground">Ontology</h2><dl className="space-y-2 text-xs"><Row label="Class" value={node.ontology?.class || "Unmapped"} /><Row label="Canonical label" value={node.ontology?.canonicalLabel || node.label} /><Row label="Semantic status" value={node.semanticStatus || "active"} /><Row label="Cluster" value={node.colorReason || "Pending recalculation"} /></dl></section>
           {node.feedback && <section className="border-t border-border/60 pt-5"><h2 className="mb-3 text-sm font-semibold text-foreground">Adaptive feedback</h2><dl className="space-y-2 text-xs"><Row label="Decision" value={humanStatus(node.feedback.action)} /><Row label="Scope" value="Matching source context" /><Row label="Policy record" value={`#${node.feedback.recordId}`} /></dl></section>}
-          <section className="border-t border-border/60 pt-5"><h2 className="mb-3 text-sm font-semibold text-foreground">Analysis state</h2><p className="text-xs text-muted">{semanticAnalysis?.state || node.semanticState || "pending"}</p>{["failed", "stale", "not_configured", "needs_review"].includes(semanticAnalysis?.state || node.semanticState || "") && <><p className="mt-2 text-xs leading-5 text-muted">{semanticAnalysis?.state === "failed" ? "The last analysis failed." : "Semantic analysis requires attention."}</p><button className="bb-action mt-3 px-3 py-1.5 text-xs" onClick={retrySemanticAnalysis}>Retry analysis</button></>}</section>
+          <section className="border-t border-border/60 pt-5"><h2 className="mb-3 text-sm font-semibold text-foreground">Analysis state</h2><p className="text-sm text-foreground">{sentence(semanticAnalysis?.state || node.semanticState || "pending")}</p>{["failed", "stale", "not_configured", "needs_review"].includes(semanticAnalysis?.state || node.semanticState || "") && <><p className="mt-2 text-xs leading-5 text-muted">{semanticAnalysis?.state === "failed" ? "The last analysis failed." : "Semantic analysis requires attention."}</p><button className="bb-action mt-3 px-3 py-1.5 text-xs" onClick={retrySemanticAnalysis}>Retry analysis</button></>}</section>
           {feedback && <p className="border-t border-border/60 pt-5 text-xs leading-5 text-muted">{feedback}</p>}
         </aside>
       </div>
@@ -325,7 +355,54 @@ function Field({ label, children, wide = false }: { label: string; children: Rea
 }
 
 function RelationshipSection({ title, items }: { title: string; items: NodeConnection[] }) {
-  return <section className="border-t border-border/60 pt-7"><h2 className="mb-3 text-sm font-semibold text-foreground">{title}</h2>{items.length ? <div className="divide-y divide-border/50">{items.map((edge) => <div key={edge.id} className="py-3"><div className="flex flex-wrap items-center gap-2 text-xs"><span className="font-semibold text-accent">{edge.type}</span><span className="text-muted">{edge.ontology?.property || ""}</span>{edge.confidenceInterval?.lower != null && <span className="ml-auto text-muted">≥ {Math.round(edge.confidenceInterval.lower * 100)}%</span>}</div><p className="mt-1 text-sm leading-6 text-foreground/80">{edge.reason || edge.label || "No relationship reason recorded."}</p></div>)}</div> : <p className="text-xs text-muted">No relationships in this direction.</p>}</section>;
+  return (
+    <section className="border-t border-border/60 pt-7">
+      <h2 className="mb-3 flex items-baseline gap-2 text-[0.9375rem] font-semibold text-foreground">{title}{items.length > 0 && <span className="text-sm font-normal tabular-nums text-muted">{items.length}</span>}</h2>
+      {items.length ? (
+        <ul className="divide-y divide-border/60">
+          {items.map((edge) => (
+            <li key={edge.id} className="py-3">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="bb-chip">{sentence(edge.type)}</span>
+                {edge.ontology?.property && <span className="font-mono text-xs text-muted">{edge.ontology.property}</span>}
+                {edge.confidenceInterval?.lower != null && <span className="ml-auto text-xs tabular-nums text-muted">at least {Math.round(edge.confidenceInterval.lower * 100)}%</span>}
+              </div>
+              <p className="mt-1.5 text-sm leading-6 text-foreground/85">{edge.reason || edge.label || "No relationship reason recorded."}</p>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm text-muted">No accepted relationships in this direction yet. Suggested ones show in the graph until they are accepted.</p>}
+    </section>
+  );
+}
+
+/** "semantic_relation" → "Semantic relation". */
+function sentence(value: string) {
+  const text = value.replace(/[_-]+/g, " ").trim();
+  return text ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
+/** The evidence is kept as a JSON list of note paths, titles or snippets; older nodes keep plain text. */
+function evidenceItems(value?: string): string[] {
+  const text = (value || "").trim();
+  if (!text) return [];
+  if (text.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (Array.isArray(parsed)) {
+        const items = parsed.map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object") {
+            const record = item as Record<string, unknown>;
+            return String(record.title ?? record.snippet ?? record.reason ?? record.path ?? JSON.stringify(item));
+          }
+          return String(item);
+        });
+        return [...new Set(items.map((item) => item.trim()).filter(Boolean))];
+      }
+    } catch { /* Not a list: shown as it is. */ }
+  }
+  return [text];
 }
 
 function Row({ label, value }: { label: string; value: string }) {

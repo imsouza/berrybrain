@@ -1,12 +1,17 @@
 "use client";
 
+import { timeAgo } from "@/lib/dates";
+import { AlertCircle, CheckCheck, RotateCcw } from "lucide-react";
+import { AgentSprite } from "@/components/agents/agent-sprite";
 import { jobLabel } from "@/lib/job-labels";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, appPath, getApiUrl } from "@/contexts/workspace-context";
-import { t, locale } from "@/i18n";
+import { t } from "@/i18n";
+import { noticeLook } from "@/components/notices/notice-look";
 
 type Alert = {
   id: number;
+  createdAt?: string | null;
   type: string;
   title: string;
   description: string;
@@ -30,6 +35,8 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [retryingJobId, setRetryingJobId] = useState<number | null>(null);
   const [actionStatus, setActionStatus] = useState("");
+  /** A failed action is announced at once (alert); a finished one politely (status). */
+  const [actionFailed, setActionFailed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,8 +67,10 @@ export default function NotificationsPage() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Retry failed.");
       await load();
+      setActionFailed(false);
       setActionStatus(`Job #${jobId} queued again.`);
     } catch (error) {
+      setActionFailed(true);
       setActionStatus(error instanceof Error ? error.message : "Retry failed.");
     } finally {
       setRetryingJobId(null);
@@ -75,6 +84,7 @@ export default function NotificationsPage() {
       setAlerts((items) => items.map((item) => item.id === alert.id ? { ...item, read: true } : item));
       window.dispatchEvent(new Event("bb:notifications-changed"));
     } catch (error) {
+      setActionFailed(true);
       setActionStatus(error instanceof Error ? error.message : "Could not mark the notification as read.");
     }
   }
@@ -87,94 +97,114 @@ export default function NotificationsPage() {
       window.dispatchEvent(new Event("bb:notifications-changed"));
       setActionStatus("");
     } catch (error) {
+      setActionFailed(true);
       setActionStatus(error instanceof Error ? error.message : "Could not mark notifications as read.");
     }
   }
 
   if (loading) {
     return (
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-6 py-10 lg:px-8 text-center text-sm text-muted-soft animate-pulse-soft">{t("loadingAlerts")}</div>
+      <div className="flex-1 overflow-y-auto" aria-busy="true">
+        <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:py-10">
+          <span className="sr-only">{t("loadingAlerts")}</span>
+          <div className="bb-skeleton h-9 w-56" />
+          <div className="bb-skeleton mt-3 h-4 w-80 max-w-full" />
+          <div className="mt-8 space-y-3">{[0, 1, 2].map((item) => <div key={item} className="bb-skeleton h-24" />)}</div>
+        </div>
       </div>
     );
   }
 
+  const unread = alerts.filter((alert) => !alert.read).length;
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-6 py-10 lg:px-8">
-        <header className="mb-6 flex items-start justify-between gap-4">
-          <div><h1 className="text-xl font-semibold">{t("alertsAndStatus")}</h1><p className="mt-1 text-sm text-muted-soft">{t("alertsAndStatusDesc")}</p></div>
-          {alerts.some((alert) => !alert.read) && <button className="bb-action px-3 py-2 text-xs" onClick={markAllRead}>Mark all as read</button>}
+      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:py-10">
+        <header className="bb-rise mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[2rem] font-semibold leading-tight tracking-[-0.02em]">{t("alertsAndStatus")}</h1>
+            <p className="mt-2 text-[0.9375rem] text-muted">{unread ? `${unread} new · ` : ""}{t("alertsAndStatusDesc")}</p>
+          </div>
+          {unread > 0 && <button type="button" className="bb-action h-9 gap-2 px-3 text-sm" onClick={markAllRead}><CheckCheck className="size-4" aria-hidden="true" />Mark all as read</button>}
         </header>
-        {actionStatus && <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-xs" role="status">{actionStatus}</p>}
+        {actionStatus && (
+          <p
+            className={`mb-4 rounded-[var(--radius-control)] px-3.5 py-2.5 text-sm ${actionFailed ? "bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] text-[var(--color-danger)]" : "bg-surface"}`}
+            role={actionFailed ? "alert" : "status"}
+          >
+            {actionStatus}
+          </p>
+        )}
 
         {alerts.length === 0 && failedJobs.length === 0 ? (
-          <div className="rounded-xl bg-surface p-6 text-center text-xs text-muted-soft ring-1 ring-border/35">
-            <p className="font-medium">{t("allGoodState")}</p>
-            <p className="mt-1">{t("noAlertsSystem")}</p>
+          <div className="bb-card flex flex-col items-center px-6 py-12 text-center">
+            <AgentSprite agent="judge" state="idle" />
+            <p className="mt-4 text-[0.9375rem] font-semibold">{t("allGoodState")}</p>
+            <p className="mt-1 text-sm text-muted">{t("noAlertsSystem")}</p>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-8">
             {alerts.length > 0 && (
-              <section>
-                <h2 className="mb-3 text-sm font-semibold">Notifications</h2>
-                <div className="space-y-2">
-                  {alerts.map((a) => (
-                    <div key={a.id} className={`rounded-lg p-4 ring-1 ring-border/35 ${a.read ? "bg-surface" : "bg-panel"}`}>
-                      <div className="flex items-center gap-2 text-xs font-medium uppercase text-muted-soft">
-                        <span className={`size-1.5 rounded-full ${/fail|error|offline/.test(a.type) ? "bg-danger" : "bg-success"}`} aria-hidden="true" />
-                        {a.type.replace(/_/g, " ")}
-                        {!a.read && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] normal-case text-foreground">New</span>}
-                      </div>
-                      <h3 className="mt-0.5 text-sm font-medium">{a.title}</h3>
-                      <p className="mt-0.5 text-xs text-muted-soft">{a.description}</p>
-                      <a
-                        href={appPath(a.actionUrl || "/activity")}
-                        className="bb-action mt-2 inline-block px-3 py-1 text-[11px] font-medium"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          void markRead(a).finally(() => { window.location.href = appPath(a.actionUrl || "/activity"); });
-                        }}
-                      >
-                        {a.action}
-                      </a>
-                    </div>
-                  ))}
-                </div>
+              <section aria-label="Notifications">
+                <ul className="bb-stagger space-y-2">
+                  {alerts.map((a) => {
+                    const look = noticeLook(a.type || "");
+                    const Icon = look.Icon;
+                    return (
+                      <li key={a.id} className={`bb-notice ${a.read ? "" : "is-new"}`}>
+                        <span className="bb-notice__icon" style={{ color: look.tone }} aria-hidden="true"><Icon className="size-[1.125rem]" /></span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                            <span>{look.label}</span>
+                            {a.createdAt && <><span aria-hidden="true">·</span><time dateTime={a.createdAt}>{timeAgo(a.createdAt)}</time></>}
+                            {!a.read && <span className="flex items-center gap-1.5 font-medium text-accent"><span className="bb-dot" aria-hidden="true" />New</span>}
+                          </div>
+                          <h3 className={`mt-0.5 text-[0.9375rem] ${a.read ? "font-medium" : "font-semibold"}`}>{a.title}</h3>
+                          {a.description && <p className="mt-0.5 text-sm leading-6 text-muted">{a.description}</p>}
+                        </div>
+                        <a
+                          href={appPath(a.actionUrl || "/activity")}
+                          className="bb-action h-9 shrink-0 self-center px-3 text-sm"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            void markRead(a).finally(() => { window.location.href = appPath(a.actionUrl || "/activity"); });
+                          }}
+                        >
+                          {a.action || "Open"}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
               </section>
             )}
 
             {failedJobs.length > 0 && (
-              <section>
-                <h2 className="mb-3 text-sm font-semibold">{t("failedJobsSection")}</h2>
-                <div className="space-y-1">
+              <section aria-labelledby="failed-jobs">
+                <h2 id="failed-jobs" className="mb-3 flex items-baseline gap-2 text-[0.9375rem] font-semibold">{t("failedJobsSection")}<span className="text-sm font-normal tabular-nums text-muted">{failedJobs.length}</span></h2>
+                <ul className="divide-y divide-border rounded-[var(--radius-card)] border border-border bg-panel">
                   {failedJobs.map((j) => (
-                    <div key={j.id} className="rounded-lg bg-danger/5 px-3 py-2 text-xs ring-1 ring-danger/15">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <span className="font-medium text-danger">{jobLabel(j.type)}</span>
-                          <span className="text-muted-soft ml-1">· job #{j.id}</span>
-                          {j.status === "dead_letter" && (
-                            <span className="ml-2 rounded-md bg-danger/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground ring-1 ring-danger/20">gave up</span>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="text-muted-soft">{new Date(j.created_at).toLocaleTimeString(locale())}</span>
-                          <button
-                            className="bb-action px-2.5 py-1 text-[11px] font-medium"
-                            disabled={retryingJobId === j.id}
-                            onClick={() => retryJob(j.id)}
-                          >
-                            {retryingJobId === j.id ? "Retrying..." : "Retry"}
-                          </button>
-                        </div>
+                    <li key={j.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3">
+                      <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">
+                          {jobLabel(j.type)}
+                          <span className="ml-2 text-xs font-normal text-muted">#{j.id} · {timeAgo(j.created_at)}</span>
+                          {j.status === "dead_letter" && <span className="bb-chip ml-2 !min-h-5 !px-2 !text-xs">gave up</span>}
+                        </p>
+                        {j.error_message && <p className="mt-1 line-clamp-2 text-sm leading-5 text-danger">{j.error_message}</p>}
                       </div>
-                      {j.error_message && (
-                        <div className="mt-0.5 text-danger">{j.error_message}</div>
-                      )}
-                    </div>
+                      <button
+                        type="button"
+                        className="bb-action h-8 gap-1.5 px-3 text-sm"
+                        disabled={retryingJobId === j.id}
+                        onClick={() => retryJob(j.id)}
+                      >
+                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                        {retryingJobId === j.id ? "Retrying..." : "Retry"}
+                      </button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               </section>
             )}
           </div>
@@ -183,3 +213,4 @@ export default function NotificationsPage() {
     </div>
   );
 }
+

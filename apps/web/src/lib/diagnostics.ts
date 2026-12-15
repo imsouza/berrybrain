@@ -1,3 +1,4 @@
+import { serverTime } from "@/lib/dates";
 export type DiagnosticCode =
   | "VAULT_MISSING"
   | "NO_NOTES_SCANNED"
@@ -20,17 +21,6 @@ export interface PipelineDiagnostic {
   last_graph_job?: unknown;
   diagnostics: { code: DiagnosticCode; message: string }[];
 }
-
-export const DIAGNOSTIC_KEY: Record<DiagnosticCode, string> = {
-  VAULT_MISSING: "diagVaultMissing",
-  NO_NOTES_SCANNED: "diagNoNotes",
-  NOTES_SCANNED_JOBS_PENDING: "diagJobsPending",
-  GRAPH_JOBS_FAILED: "diagJobsFailed",
-  GRAPH_HIDDEN_BY_FILTERS: "diagHiddenByFilters",
-  LAST_GRAPH_JOB_FAILED: "diagLastGraphJobFailed",
-  NO_WORKER_HEARTBEAT: "diagWorkerNoHeartbeat",
-  DB_NOT_WRITABLE: "diagDbNotWritable",
-};
 
 export const DIAGNOSTIC_DEFAULT_TEXT: Record<DiagnosticCode, string> = {
   VAULT_MISSING: "Vault path not set; the API cannot read your notes.",
@@ -85,7 +75,7 @@ export function workerHeartbeatStale(
   if (!stats || !stats.worker) return true;
   const ts = stats.worker.last_heartbeat_at;
   if (!ts) return true;
-  const parsed = Date.parse(ts);
+  const parsed = serverTime(ts);
   if (Number.isNaN(parsed)) return true;
   return Date.now() - parsed > staleAfterMs;
 }

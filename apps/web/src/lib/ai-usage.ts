@@ -13,6 +13,11 @@ export type UsageBucket = {
   costUsd: number;
   costComplete: boolean;
   remote?: boolean;
+  /** Where the calls ran: this computer (Ollama) or a provider in the cloud. */
+  localCalls?: number;
+  localTokens?: number;
+  cloudCalls?: number;
+  cloudTokens?: number;
 };
 
 export type ModelPrice = { input: number; output: number };
@@ -49,6 +54,15 @@ export function useAIUsage(apiUrl: string, days: number) {
 
 export const tokensOf = (bucket: UsageBucket) => bucket.inputTokens + bucket.outputTokens;
 
+export type Metric = "tokens" | "calls";
+
+/** The local and the cloud part of a bucket, in tokens or in calls. */
+export function sides(bucket: UsageBucket, metric: Metric = "tokens") {
+  return metric === "tokens"
+    ? { local: bucket.localTokens || 0, cloud: bucket.cloudTokens || 0 }
+    : { local: bucket.localCalls || 0, cloud: bucket.cloudCalls || 0 };
+}
+
 export function compactNumber(value: number): string {
   return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
@@ -68,6 +82,7 @@ export function everyDay(usage: AIUsage, now = new Date()): UsageBucket[] {
     const name = date.toISOString().slice(0, 10);
     return known.get(name) || {
       name, calls: 0, failed: 0, measuredCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, costComplete: true,
+      localCalls: 0, localTokens: 0, cloudCalls: 0, cloudTokens: 0,
     };
   });
 }

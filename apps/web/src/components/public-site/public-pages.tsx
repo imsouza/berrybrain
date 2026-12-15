@@ -1,16 +1,16 @@
 "use client";
 
-import Image from "next/image";
-import berrylogo from "../../../public/berrylogo.png";
+import { CircleAlert, Eye, EyeOff, LockKeyhole } from "lucide-react";
+import berryMark from "../../../public/berry-mark.svg";
 import packageMetadata from "../../../package.json";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { readCsrf } from "@/components/public-site/user-menu";
+import { readCsrf } from "@/lib/csrf";
+import { SupportContact } from "@/components/public-site/support-contact";
+import { AccountSettingsForm, useOwner } from "@/components/account/account-settings";
+import { GITHUB_URL, supportText } from "@/lib/support";
 import { getApiUrl, appPath, appRoute } from "@/contexts/workspace-context";
 
-const GITHUB_URL = "https://github.com/imsouza/berrybrain";
 export const APP_VERSION = process.env.NEXT_PUBLIC_BERRYBRAIN_VERSION || packageMetadata.version;
-const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_BERRYBRAIN_SUPPORT_EMAIL || "support email not configured";
-const supportText = (prefix: string) => `${prefix} ${SUPPORT_EMAIL}.`;
 
 const legalContent: Record<string, { title: string; body: string[] }> = {
   security: {
@@ -31,7 +31,7 @@ const legalContent: Record<string, { title: string; body: string[] }> = {
       "Provider API keys are stored server-side, encrypted at rest, and masked in client responses.",
       "Account data is separated from note content. Security events may include timestamps, IP-derived request metadata, session state, and administrative actions needed to protect the service.",
       "Knowledge data is processed to build notes, concepts, graph edges, insights, and retrieval indexes. The product should never hide whether a result came from local processing or a configured external provider.",
-      supportText("For privacy requests, contact"),
+      supportText("For privacy requests"),
     ],
   },
   "gdpr-lgpd": {
@@ -41,7 +41,7 @@ const legalContent: Record<string, { title: string; body: string[] }> = {
       "Self-hosted operators control access, correction, export, and deletion of their local instance data. Local vault files remain under the operator's storage control.",
       "Processing purposes include local authentication, instance security, note indexing, graph construction, retrieval, insight generation, and optional provider integrations configured by the local owner.",
       "For LGPD and GDPR requests, include enough context to verify ownership. Do not include passwords, API keys, tokens, or private notes in email.",
-      supportText("Privacy and data protection contact:"),
+      supportText("For privacy and data protection requests"),
     ],
   },
   terms: {
@@ -51,13 +51,14 @@ const legalContent: Record<string, { title: string; body: string[] }> = {
       "The system may use local or configured cloud providers. Provider use must be configured by the local owner.",
       "Users should not store content they do not have the right to process. Automated insights, graph connections, and generated summaries are assistance outputs and should be reviewed before relying on them.",
       "Account misuse, abuse automation, credential stuffing, or attempts to bypass protective controls may lead to local lockout or instance restrictions.",
-      supportText("Support and account requests:"),
+      supportText("For support and account requests"),
     ],
   },
   contact: {
     title: "Contact",
     body: [
-      supportText("For support, security reports, privacy requests, or project questions, contact"),
+      supportText("For support, privacy requests, or project questions"),
+      "For a security problem, do not post the details in public: open an issue that asks for a private channel.",
       "Please do not send passwords, API keys, private notes, or recovery codes by email.",
       "For support, include the page, browser, approximate time, and what action failed. For security reports, include reproducible steps and impact without accessing data that is not yours.",
       "For privacy requests, include enough context for the self-hosted operator or maintainer to understand the request.",
@@ -93,12 +94,6 @@ const footerGroups = [
     ],
   },
 ] as const;
-
-const LegalModalContext = createContext<(key: string) => void>(() => {});
-
-export function useLegalModal() {
-  return useContext(LegalModalContext);
-}
 
 function LegalModal({ open, onClose }: { open: string | null; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -219,58 +214,62 @@ export function PublicShell({
 
   return (
     <PublicAccessContext.Provider value={{ state: accessState, loggingOut, logout }}>
-      <LegalModalContext.Provider value={openModal}>
-        <main className="isolate min-h-screen overflow-x-clip bg-background text-foreground">
+      <>
+        <main className="isolate flex min-h-screen flex-col overflow-x-clip bg-background text-foreground">
           {berry && <div className="bb-page-berry" aria-hidden="true" />}
           <header className="sticky top-0 z-40 border-b border-border/80 bg-background/95 backdrop-blur">
-            <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 py-2.5 md:px-8">
-              <a href={appPath("/")} aria-label="BerryBrain" className="flex items-center gap-3">
-                <Image src={berrylogo} alt="BerryBrain" width={52} height={52} className="rounded-md" sizes="52px" />
+            {/* 72 px plus the border: the screens of the landing page leave exactly this height (--bb-landing-header). */}
+            <div className="mx-auto flex h-[72px] w-full max-w-7xl items-center justify-between gap-4 px-5 md:px-8">
+              <a href={appPath("/")} aria-label="BerryBrain home" className="bb-public-brand">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a small vector mark, no optimization to do */}
+                <img src={berryMark.src} alt="" width={40} height={41} className="size-10" />
+                <span className="bb-public-brand__name" aria-hidden="true">
+                  <span className="text-[var(--color-brand-text)]">Berry</span>Brain
+                </span>
               </a>
               <div className="flex items-center gap-2">
-                {accessState === "checking" ? (
-                  <span
-                    className="h-8 w-24 animate-pulse rounded-md bg-surface"
-                    role="status"
-                    aria-label="Checking access"
-                  />
-                ) : accessState === "setup" ? (
+                {/* The way in is shown at once; the check only adds Logout, or turns it into Setup on a first run. */}
+                {accessState === "checking" && <span className="sr-only" role="status" aria-label="Checking access" />}
+                {accessState === "setup" ? (
                   <a href={appPath("/setup")} className="bb-action bb-action--primary inline-flex px-3.5 py-2 text-xs font-semibold">
                     Setup
                   </a>
-                ) : accessState === "authenticated" ? (
+                ) : (
+                  <a href={appPath("/brain")} aria-label="Open BerryBrain" className="bb-action bb-action--primary inline-flex px-3.5 py-2 text-xs font-semibold" style={{ gap: 0 }}>
+                    Open<span className="hidden sm:inline">&nbsp;BerryBrain</span>
+                  </a>
+                )}
+                {accessState === "authenticated" && (
                   <button
                     type="button"
                     onClick={logout}
                     disabled={loggingOut}
-                    className="bb-action inline-flex px-3.5 py-2 text-xs font-semibold"
+                    className="bb-action inline-flex px-3 py-2 text-xs font-semibold"
                   >
                     {loggingOut ? "Signing out..." : "Logout"}
                   </button>
-                ) : (
-                  <a href={appPath("/brain")} className="bb-action bb-action--primary inline-flex px-3.5 py-2 text-xs font-semibold">
-                    Open BerryBrain
-                  </a>
                 )}
                 <a
                   href={GITHUB_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="bb-action inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold"
+                  aria-label="GitHub"
+                  className="bb-action inline-flex items-center gap-2 px-2.5 py-2 text-xs font-semibold sm:px-3"
                 >
                   <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden="true">
                     <path d="M12 .5C5.73.5.5 5.73.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2c-3.2.7-3.88-1.54-3.88-1.54-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.07.78 2.16v3.2c0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z" />
                   </svg>
-                  GitHub
+                  <span className="hidden sm:inline">GitHub</span>
                 </a>
               </div>
             </div>
           </header>
-          {children}
+          {/* Short pages still put the footer at the bottom of the window. */}
+          <div className="flex-1">{children}</div>
           <Footer onOpenModal={openModal} />
           <LegalModal open={modal} onClose={closeModal} />
         </main>
-      </LegalModalContext.Provider>
+      </>
     </PublicAccessContext.Provider>
   );
 }
@@ -278,22 +277,6 @@ export function PublicShell({
 function safeNext(): string {
   const n = new URLSearchParams(window.location.search).get("next");
   return appPath(n && n.startsWith("/") && !n.startsWith("//") ? appRoute(n) : "/brain");
-}
-
-function validEmail(value: string): boolean {
-  const e = value.trim().toLowerCase();
-  if (e.length < 3 || e.length > 255) return false;
-  const at = e.lastIndexOf("@");
-  if (at < 1 || at === e.length - 1) return false;
-  return e.slice(at + 1).includes(".");
-}
-
-function passwordErrors(p: string): string[] {
-  const errs: string[] = [];
-  if (p.length < 12) errs.push("Use at least 12 characters.");
-  if (p.toLowerCase() === p || p.toUpperCase() === p) errs.push("Mix uppercase and lowercase letters.");
-  if (!/\d/.test(p)) errs.push("Include at least one number.");
-  return errs;
 }
 
 type AuthApiResponse = {
@@ -320,27 +303,30 @@ async function readAuthApiResponse(response: Response): Promise<AuthApiResponse>
 }
 
 export function AuthPage() {
-  const isSignup = false;
   const apiUrl = getApiUrl();
-  const [view, setView] = useState<"auth" | "forgot-request" | "forgot-confirm">("auth");
   const [email, setEmail] = useState(() => {
     if (typeof window === "undefined") return "";
     return new URLSearchParams(window.location.search).get("email") || "";
   });
-  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const [awaitingCode, setAwaitingCode] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  /** A failed step is shown as an error; the other messages are plain information. */
+  const [statusIsError, setStatusIsError] = useState(false);
+  const showError = (error: unknown, fallback: string) => {
+    setStatusIsError(true);
+    setStatus(error instanceof Error ? error.message : fallback);
+  };
 
   async function submit() {
     setBusy(true);
     setStatus("");
+    setStatusIsError(false);
     try {
       const endpoint = "/api/v1/auth/login";
       const response = await fetch(`${apiUrl}${endpoint}`, {
@@ -362,7 +348,7 @@ export function AuthPage() {
       }
       setStatus(data.status || "Check your email for the next step.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Authentication failed");
+      showError(error, "Authentication failed");
     } finally {
       setBusy(false);
     }
@@ -371,6 +357,7 @@ export function AuthPage() {
   async function verifyCode() {
     setBusy(true);
     setStatus("");
+    setStatusIsError(false);
     try {
       const endpoint = "/api/v1/auth/verify-2fa";
       const response = await fetch(`${apiUrl}${endpoint}`, {
@@ -381,280 +368,127 @@ export function AuthPage() {
       });
       const data = await readAuthApiResponse(response);
       if (!response.ok) throw new Error(data.detail || "Invalid code");
-      if (!isSignup && !keepSignedIn) {
-        sessionStorage.setItem("bb_session_mode", "session-only");
-      }
       window.location.href = safeNext();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Invalid code");
+      showError(error, "Invalid code");
     } finally {
       setBusy(false);
     }
   }
-
-  async function requestReset() {
-    setBusy(true);
-    setStatus("");
-    try {
-      if (!validEmail(email)) throw new Error("Enter a valid email address.");
-      const normalized = email.trim().toLowerCase();
-      const response = await fetch(`${apiUrl}/api/v1/auth/password-reset/request`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email: normalized }),
-      });
-      const data = await readAuthApiResponse(response);
-      if (!response.ok) throw new Error(data.detail || "Could not start account recovery.");
-      setView("forgot-confirm");
-      setStatus("If the account exists, a recovery code was sent to that email.");
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not start account recovery.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmReset() {
-    setBusy(true);
-    setStatus("");
-    try {
-      const normalized = email.trim().toLowerCase();
-      if (!validEmail(normalized)) throw new Error("Enter a valid email address.");
-      const perrs = passwordErrors(newPassword);
-      if (perrs.length) throw new Error(perrs[0]);
-      if (newPassword !== confirmPassword) throw new Error("The new passwords do not match.");
-      if (!/^\d{6,12}$/.test(otp)) throw new Error("Enter the 6–12 digit code from your email.");
-      const response = await fetch(`${apiUrl}/api/v1/auth/password-reset/confirm`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email: normalized, code: otp, password: newPassword }),
-      });
-      const data = await readAuthApiResponse(response);
-      if (!response.ok) throw new Error(data.detail || "Could not reset password.");
-      window.location.href = appPath("/login?reset=1");
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not reset password.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const leftTitle =
-    view === "auth"
-      ? isSignup
-        ? "Public signup is disabled."
-        : "Sign in to this local instance."
-      : "Recover your account";
 
   return (
     <PublicShell>
-      <section className="mx-auto grid w-full max-w-5xl gap-8 px-5 py-12 md:grid-cols-[0.9fr_1fr] md:px-6 md:py-16">
-        <div className="pt-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">
-            {isSignup ? "Setup" : "Welcome back"}
+      <section className="mx-auto grid w-full max-w-5xl gap-6 px-5 py-8 md:grid-cols-[0.9fr_1fr] md:gap-8 md:px-6 md:py-16">
+        <div className="bb-rise md:pt-6">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small vector mark, no optimization to do */}
+          <img src={berryMark.src} alt="" width={48} height={49} className="hidden size-12 md:block" />
+          <p className="text-sm font-medium text-[var(--color-brand-text)] md:mt-6">Welcome back</p>
+          <h1 className="mt-2 text-[2rem] font-semibold leading-tight tracking-tight">Sign in to this local instance.</h1>
+          <p className="mt-3 max-w-sm text-[0.9375rem] leading-7 text-muted md:mt-4">
+            One owner account guards this BerryBrain. Your notes and your graph stay on this machine.
           </p>
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight">{leftTitle}</h1>
-          <p className="mt-4 text-sm leading-6 text-muted">
-            BerryBrain uses one local owner account, secure cookies, CSRF protection, rate limits, lockout, and audit
-            events.
+          <p className="mt-6 hidden max-w-sm items-start gap-2.5 text-xs leading-5 text-muted md:flex">
+            <LockKeyhole className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            Secure cookies, CSRF protection, rate limits, lockout after repeated failures, and an audit log of every sign-in.
           </p>
         </div>
-        <form className="bb-card bb-card--elevated p-6" onSubmit={(event) => event.preventDefault()}>
-          {view === "auth" && (
-            <>
-              <label htmlFor="owner-identifier" className="block text-xs font-medium text-muted">
-                Username or owner email
-              </label>
+        <form
+          className="bb-card bb-card--elevated bb-rise p-6 sm:p-8"
+          noValidate
+          onSubmit={(event) => {
+            // Enter sends the step on screen, as the main button of that step would.
+            event.preventDefault();
+            if (busy) return;
+            if (awaitingCode) { if (otp) void verifyCode(); }
+            else if (email.trim() && password.trim()) void submit();
+          }}
+        >
+          <label htmlFor="owner-identifier" className="block text-sm font-medium text-foreground">
+            Username or owner email
+          </label>
+          <input
+            id="owner-identifier"
+            required
+            autoComplete="username"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="bb-field mt-2 h-11"
+            placeholder="admin"
+            type="text"
+          />
+          <label htmlFor="owner-password" className="mt-5 block text-sm font-medium text-foreground">
+            Password
+          </label>
+          <div className="relative mt-2">
+            <input
+              id="owner-password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="bb-field h-11 pr-12"
+              type={showPassword ? "text" : "password"}
+            />
+            <button
+              type="button"
+              className="bb-icon-button absolute right-1 top-1/2 -translate-y-1/2"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword((shown) => !shown)}
+            >
+              {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+            </button>
+          </div>
+          <label className="mt-5 flex min-h-6 cursor-pointer items-center gap-2.5 text-sm text-muted">
               <input
-                id="owner-identifier"
-                required
-                autoComplete="username"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                placeholder="admin"
-                type="text"
+                checked={keepSignedIn}
+                onChange={(event) => setKeepSignedIn(event.target.checked)}
+                type="checkbox"
+                className="size-4 accent-[var(--color-accent)]"
               />
-              {isSignup && (
-                <>
-                  <label className="mt-4 block text-xs font-medium text-muted">Display name</label>
-                  <input
-                    autoComplete="name"
-                    value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                    className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                    placeholder="Your name"
-                  />
-                </>
-              )}
-              <label htmlFor="owner-password" className="mt-4 block text-xs font-medium text-muted">
-                Password
-              </label>
+              Keep me signed in on this device
+            </label>
+          <button
+            disabled={busy || !email.trim() || !password.trim()}
+            type={awaitingCode ? "button" : "submit"}
+            onClick={awaitingCode ? submit : undefined}
+            className={`bb-action ${awaitingCode ? "" : "bb-action--primary"} mt-6 h-11 w-full justify-center px-4 text-sm font-semibold`}
+          >
+            {busy && !awaitingCode ? "Signing in…" : "Continue"}
+          </button>
+          {awaitingCode && (
+            <div className="bb-rise mt-5 rounded-[var(--radius-control)] border border-border bg-surface p-4">
+              <label htmlFor="owner-code" className="block text-sm font-medium text-foreground">Email security code</label>
               <input
-                id="owner-password"
-                required
-                minLength={12}
-                autoComplete={isSignup ? "new-password" : "current-password"}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                placeholder="At least 12 characters"
-                type="password"
-              />
-              <p className="mt-2 text-[11px] leading-5 text-muted">
-                Use at least 12 characters with mixed letter case and a number.
-              </p>
-              {!isSignup && (
-                <label className="mt-4 flex items-center gap-2 text-xs text-muted">
-                  <input
-                    checked={keepSignedIn}
-                    onChange={(event) => setKeepSignedIn(event.target.checked)}
-                    type="checkbox"
-                    className="size-4 accent-[var(--color-accent)]"
-                  />
-                  Keep me signed in on this device
-                </label>
-              )}
-              <button
-                disabled={busy || !email.trim() || !password.trim()}
-                type="button"
-                onClick={submit}
-                className="bb-action mt-6 w-full px-4 py-2 text-sm font-medium"
-              >
-                {busy ? "Working..." : isSignup ? "Go to setup" : "Continue"}
-              </button>
-              {awaitingCode && (
-                <div className="mt-5 rounded-md border border-border bg-surface p-3">
-                  <label className="block text-xs font-medium text-muted">Email security code</label>
-                  <input
-                    value={otp}
-                    onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 12))}
-                    className="mt-2 w-full rounded-md border border-border bg-panel px-3 py-2 text-sm outline-none focus:border-accent"
-                    placeholder="000000"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                  />
-                  <button
-                    disabled={busy || !otp}
-                    type="button"
-                    onClick={verifyCode}
-                    className="bb-action mt-3 w-full px-4 py-2 text-sm"
-                  >
-                    Verify code
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-
-          {view === "forgot-request" && (
-            <>
-              <label className="block text-xs font-medium text-muted">Account email</label>
-              <input
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                placeholder="you@example.com"
-                type="email"
-              />
-              <p className="mt-2 text-[11px] leading-5 text-muted">
-                We will send a recovery code to this address if it matches an account.
-              </p>
-              <button
-                disabled={busy || !email.trim()}
-                type="button"
-                onClick={requestReset}
-                className="bb-action mt-6 w-full px-4 py-2 text-sm font-medium"
-              >
-                {busy ? "Working..." : "Send recovery code"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStatus("");
-                  setView("auth");
-                }}
-                className="bb-action mt-3 w-full px-4 py-2 text-sm"
-              >
-                Back to login
-              </button>
-            </>
-          )}
-
-          {view === "forgot-confirm" && (
-            <>
-              <label className="block text-xs font-medium text-muted">Account email</label>
-              <input
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                placeholder="you@example.com"
-                type="email"
-              />
-              <label className="mt-4 block text-xs font-medium text-muted">Recovery code</label>
-              <input
+                id="owner-code"
                 value={otp}
                 onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 12))}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
+                className="bb-field mt-2 h-11 tracking-[0.3em] tabular-nums"
                 placeholder="000000"
                 inputMode="numeric"
                 autoComplete="one-time-code"
               />
-              <label className="mt-4 block text-xs font-medium text-muted">New password</label>
-              <input
-                required
-                minLength={12}
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                placeholder="At least 12 characters"
-                type="password"
-              />
-              <label className="mt-4 block text-xs font-medium text-muted">Confirm new password</label>
-              <input
-                required
-                minLength={12}
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                className="mt-2 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-                placeholder="Repeat the password"
-                type="password"
-              />
-              <p className="mt-2 text-[11px] leading-5 text-muted">
-                Use at least 12 characters with mixed letter case and a number.
-              </p>
               <button
-                disabled={busy || !email.trim() || !otp || !newPassword.trim() || !confirmPassword.trim()}
-                type="button"
-                onClick={confirmReset}
-                className="bb-action mt-6 w-full px-4 py-2 text-sm font-medium"
+                disabled={busy || !otp}
+                type="submit"
+                className="bb-action bb-action--primary mt-3 h-11 w-full justify-center px-4 text-sm font-semibold"
               >
-                {busy ? "Working..." : "Reset password"}
+                {busy ? "Checking…" : "Verify code"}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setStatus("");
-                  setView("auth");
-                }}
-                className="bb-action mt-3 w-full px-4 py-2 text-sm"
-              >
-                Back to login
-              </button>
-            </>
+            </div>
           )}
 
-          {status && <p className="mt-4 rounded-md bg-surface px-3 py-2 text-xs leading-5 text-muted">{status}</p>}
-          <p className="mt-4 text-xs leading-5 text-muted">
-            First run uses local setup. Password recovery is handled by the local owner or recovery tooling.
+          <p
+            role={statusIsError ? "alert" : "status"}
+            aria-live={statusIsError ? "assertive" : "polite"}
+            className={status ? `bb-rise mt-4 flex items-start gap-2 rounded-[var(--radius-control)] px-3 py-2.5 text-sm leading-5 ${statusIsError ? "bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] text-[var(--color-danger)]" : "bg-surface text-foreground"}` : "sr-only"}
+          >
+            {statusIsError && <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
+            {status}
+          </p>
+          <p className="mt-5 border-t border-border pt-4 text-xs leading-5 text-muted">
+            Forgot the password? The owner resets it on the server that runs BerryBrain:{" "}
+            <a className="font-medium text-foreground underline underline-offset-2" href={appPath("/docs#account-recovery")}>see account recovery</a>.
           </p>
         </form>
       </section>
@@ -680,32 +514,62 @@ export function LegalPage({
 }
 
 export function AccountSettingsPage() {
+  const apiUrl = getApiUrl();
+  const { user, ready, reload } = useOwner(apiUrl);
+  const name = user?.displayName || user?.email || "";
   return (
     <PublicShell>
-      <section className="mx-auto w-full max-w-5xl px-5 py-12 md:px-6 md:py-16">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Account settings</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Control identity, privacy, and security.</h1>
-          <p className="mt-4 text-sm leading-6 text-muted">
-            These account controls sit outside the note vault. They define how you sign in, how sessions behave, and how
-            external providers may be used.
+      <section className="mx-auto w-full max-w-5xl px-5 py-10 md:px-6 md:py-14">
+        <header className="bb-rise max-w-2xl">
+          <p className="text-sm font-medium text-[var(--color-brand-text)]">Account</p>
+          <h1 className="mt-2 text-[2rem] font-semibold leading-tight tracking-tight">Control identity, privacy, and security.</h1>
+          <p className="mt-3 text-[0.9375rem] leading-7 text-muted">
+            How you sign in, and who can open this BerryBrain. These settings live apart from your notes.
           </p>
-        </div>
-        <div className="mt-10 grid gap-4 md:grid-cols-3">
-          {[
-            ["Account", "Display name, password changes, active sessions, and logout-all."],
-            [
-              "Privacy",
-              "Data export, deletion requests, local-first mode, external provider visibility, and consent history.",
-            ],
-            ["Security", "Local owner setup, session review, lockout events, and audit history."],
-          ].map(([title, body]) => (
-            <article key={title} className="bb-card p-5">
-              <h2 className="text-sm font-semibold">{title}</h2>
-              <p className="mt-3 text-sm leading-6 text-muted">{body}</p>
-            </article>
-          ))}
-        </div>
+        </header>
+        {!ready ? (
+          <div className="mt-8 grid gap-6 md:grid-cols-[16rem_1fr]" aria-busy="true" aria-label="Loading account">
+            <div className="bb-skeleton h-48" />
+            <div className="space-y-4">{[0, 1, 2].map((key) => <div key={key} className="bb-skeleton h-40" />)}</div>
+          </div>
+        ) : !user ? (
+          <div className="bb-card bb-rise mt-8 flex max-w-xl flex-col items-start gap-4 p-6">
+            <div>
+              <h2 className="text-lg font-semibold">Sign in to manage your account</h2>
+              <p className="mt-1 text-sm leading-6 text-muted">Your profile, password and sessions are here once you are signed in.</p>
+            </div>
+            <a href={appPath(`/login?next=${encodeURIComponent("/account")}`)} className="bb-action bb-action--primary h-11 px-5 text-sm font-semibold">
+              Sign in
+            </a>
+          </div>
+        ) : (
+          <div className="mt-8 grid items-start gap-6 md:grid-cols-[16rem_1fr]">
+            <aside className="bb-card bb-rise p-5 md:sticky md:top-24">
+              <span className="grid size-12 place-items-center rounded-full bg-[var(--color-accent-soft)] text-lg font-semibold text-[var(--color-accent-ink)]" aria-hidden="true">
+                {name.slice(0, 1).toUpperCase()}
+              </span>
+              <p className="mt-3 truncate font-semibold">{user.displayName || "Owner"}</p>
+              <p className="truncate text-sm text-muted">{user.email}</p>
+              <ul className="mt-4 space-y-1.5 text-sm text-muted">
+                <li className="flex items-center gap-2">
+                  <span className="bb-dot" style={{ color: user.emailVerified ? "var(--color-success)" : undefined }} aria-hidden="true" />
+                  Email {user.emailVerified ? "verified" : "not verified"}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="bb-dot" style={{ color: user.twoFactorEnabled ? "var(--color-success)" : undefined }} aria-hidden="true" />
+                  Two-step verification {user.twoFactorEnabled ? "on" : "off"}
+                </li>
+              </ul>
+              <div className="mt-5 flex flex-col gap-2 border-t border-border pt-4 text-sm">
+                <a href={appPath("/privacy")} className="text-muted hover:text-foreground">How your data is handled</a>
+                <a href={appPath("/security")} className="text-muted hover:text-foreground">How the account is protected</a>
+              </div>
+            </aside>
+            <div className="bb-rise" style={{ ["--i" as string]: 1 }}>
+              <AccountSettingsForm apiUrl={apiUrl} user={user} onChanged={reload} />
+            </div>
+          </div>
+        )}
       </section>
     </PublicShell>
   );
@@ -716,18 +580,21 @@ function Footer({ onOpenModal }: { onOpenModal: (key: string) => void }) {
     <footer className="border-t border-border bg-panel/60">
       <div className="mx-auto grid w-full max-w-7xl gap-8 px-5 py-10 md:grid-cols-[1.1fr_2fr] md:px-8">
         <div>
-          <Image src={berrylogo} alt="BerryBrain" width={160} height={160} className="rounded-md grayscale" sizes="160px" />
+          <p className="bb-public-brand !m-0 !min-h-0 !p-0">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small vector mark, no optimization to do */}
+            <img src={berryMark.src} alt="" width={40} height={41} className="size-10" />
+            <span className="bb-public-brand__name">
+              <span className="text-[var(--color-brand-text)]">Berry</span>Brain
+            </span>
+          </p>
           <p className="mt-4 max-w-sm text-sm leading-6 text-muted">
             Self-hosted knowledge workspace built on the BerryBrain Architecture, keeping Markdown sources inspectable and
             RAG indexes consistent over time.
           </p>
           <p className="mt-4 text-xs text-muted">BerryBrain v{APP_VERSION} · Self-hosted · Non-commercial license</p>
-          <a
-            href={`mailto:${SUPPORT_EMAIL}`}
-            className="mt-2 inline-flex text-xs text-muted underline-offset-4 hover:text-foreground hover:underline"
-          >
-            {SUPPORT_EMAIL}
-          </a>
+          <p className="mt-2 text-xs text-muted">
+            Questions or problems? <SupportContact capital />.
+          </p>
           <a
             href={GITHUB_URL}
             target="_blank"
@@ -743,7 +610,7 @@ function Footer({ onOpenModal }: { onOpenModal: (key: string) => void }) {
         <div className="grid gap-6 sm:grid-cols-3">
           {footerGroups.map((group) => (
             <div key={group.title}>
-              <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">{group.title}</h3>
+              <h3 className="text-xs font-semibold tracking-[0.14em] text-muted">{group.title}</h3>
               <ul className="mt-3 space-y-2">
                 {group.links.map(([label, href]) => (
                   <li key={href}>

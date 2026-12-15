@@ -47,10 +47,24 @@ function StoryTimeline({ track, wide, still }: { track: RefObject<HTMLElement | 
     const end = new IntersectionObserver(([entry]) => {
       setFinished(entry.intersectionRatio < 0.8 && entry.boundingClientRect.bottom < window.innerHeight);
     }, { threshold: [0, 0.8] });
-    const screens = [...(track.current?.querySelectorAll(".bb-scene") ?? [])];
-    for (const screen of screens) observer.observe(screen);
-    if (screens.length) end.observe(screens[screens.length - 1]);
+    const root = track.current;
+    if (!root) return;
+    let watched = 0;
+    const watch = () => {
+      const screens = [...root.querySelectorAll(".bb-scene")];
+      if (screens.length === watched) return;
+      watched = screens.length;
+      observer.disconnect();
+      end.disconnect();
+      for (const screen of screens) observer.observe(screen);
+      if (screens.length) end.observe(screens[screens.length - 1]);
+    };
+    watch();
+    // The later screens come in their own file and can arrive after this runs.
+    const arrivals = new MutationObserver(watch);
+    arrivals.observe(root, { childList: true, subtree: true });
     return () => {
+      arrivals.disconnect();
       observer.disconnect();
       end.disconnect();
     };

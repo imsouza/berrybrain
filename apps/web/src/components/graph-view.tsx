@@ -14,6 +14,7 @@ import {
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { COLLISION_PADDING, VELOCITY_DECAY, type PhysicsEdge, type PhysicsNode } from "@/lib/graph-physics";
 import type { LayoutUpdate } from "./graph-layout.worker";
+import { AgentSprite } from "./agents/agent-sprite";
 
 type GNode = {
   id: string;
@@ -222,43 +223,6 @@ function nodeRadius(node: GNode, degree: number) {
   return Math.max(4, Math.min(11, base + Math.log2(Math.max(1, degree + 1)) * 1.05));
 }
 
-function parseHexColor(value: string): [number, number, number] | null {
-  const normalized = value.trim().replace(/^#/, "");
-  const expanded = normalized.length === 3
-    ? normalized.split("").map((character) => `${character}${character}`).join("")
-    : normalized;
-  if (!/^[0-9a-f]{6}$/i.test(expanded)) return null;
-  return [0, 2, 4].map((offset) => Number.parseInt(expanded.slice(offset, offset + 2), 16)) as [number, number, number];
-}
-
-function relativeLuminance(color: string): number | null {
-  const rgb = parseHexColor(color);
-  if (!rgb) return null;
-  const channels = rgb.map((channel) => {
-    const value = channel / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-}
-
-export function nodeTextContrastRatio(background: string, foreground: string): number {
-  const backgroundLuminance = relativeLuminance(background);
-  const foregroundLuminance = relativeLuminance(foreground);
-  if (backgroundLuminance == null || foregroundLuminance == null) return 0;
-  const lighter = Math.max(backgroundLuminance, foregroundLuminance);
-  const darker = Math.min(backgroundLuminance, foregroundLuminance);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-export function readableNodeTextColor(fill: string, preferred: string) {
-  const candidates = [...new Set([preferred, "#1D1B18", "#FFFFFF"].filter(Boolean))];
-  return candidates.reduce((best, candidate) => (
-    nodeTextContrastRatio(fill, candidate) > nodeTextContrastRatio(fill, best)
-      ? candidate
-      : best
-  ), candidates[0] || "#1D1B18");
-}
-
 type GraphTheme = { dark: boolean; background: string; foreground: string };
 
 function readGraphTheme(): GraphTheme {
@@ -420,6 +384,8 @@ type GraphData = {
   stats: Record<string, unknown>;
   graphVersion?: number;
   palette?: Record<string, GraphPaletteColor>;
+  /** The nodes are shown first; the connections follow in their own pages. */
+  edgesPending?: boolean;
 };
 
 // Private graph data stays in memory for the current tab only. Route changes can
@@ -517,7 +483,7 @@ export function useGraphData(apiUrl: string, enabled = true) {
           nodeCursor = page.nextCursor;
           if (!publishedInitialNodes) {
             publishedInitialNodes = true;
-            publish({ nodes: [...nodes], edges: [], stats, graphVersion: page.graphVersion, palette });
+            publish({ nodes: [...nodes], edges: [], stats, graphVersion: page.graphVersion, palette, edgesPending: true });
           }
         }
         const edges: GEdge[] = [];
@@ -627,6 +593,7 @@ export function GraphCanvas({
     edges: GEdge[];
     palette?: Record<string, GraphPaletteColor>;
     graphVersion?: number;
+    edgesPending?: boolean;
   };
   onNavigate?: (path: string) => void;
   onSelect?: (id: string | null) => void;
@@ -660,6 +627,8 @@ export function GraphCanvas({
   const viewRef = useRef({ zoom, pan });
   const renderedViewRef = useRef({ zoom, pan });
   const [renderRevision, setRenderRevision] = useState(0);
+  /** True while a graph with no known positions is being arranged: it is shown only once it is in place. */
+  const [arranging, setArranging] = useState(true);
   const drawRef = useRef<(() => void) | null>(null);
   const drawFrameRef = useRef(0);
   const focusFadeRef = useRef<{ previous: Set<string>; current: Set<string>; startedAt: number }>({
@@ -1044,6 +1013,7 @@ export function GraphCanvas({
     initialWorkerSettledRef.current = false;
     userMovedCameraRef.current = Boolean(selectedIdRef.current);
     if (layoutMode !== "brain" || !layoutRef.current.length) {
+      setArranging(false);
       if (!userMovedCameraRef.current) fitGraphRef.current?.(0);
       requestDraw();
       return;
@@ -1053,6 +1023,7 @@ export function GraphCanvas({
     // At this scale a force pass adds CPU cost without producing a readable
     // global layout. Keep the deterministic progressive layout interactive.
     if (nodes.length >= 8_000) {
+      setArranging(false);
       const fitTimers = [window.setTimeout(() => {
         if (!userMovedCameraRef.current) fitGraphRef.current?.(0);
       }, 80)];
@@ -1060,6 +1031,22 @@ export function GraphCanvas({
       return () => {
         fitTimers.forEach(window.clearTimeout);
       };
+    }
+
+    if (data.edgesPending) {
+      // The connections are on their way: a layout without them would be redone at
+      // once. Known places are shown now; otherwise the graph waits for them.
+      let known = false;
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(layoutStorageKey) || "{}") as Record<string, unknown>;
+        known = nodes.filter((node) => stored[node.node.id]).length >= nodes.length * 0.9;
+      } catch {
+        known = false;
+      }
+      setArranging(!known);
+      if (known && !userMovedCameraRef.current) fitGraphRef.current?.(0);
+      requestDraw();
+      return;
     }
 
     const ids = new Set(nodes.map((node) => node.node.id));
@@ -1081,12 +1068,16 @@ export function GraphCanvas({
       settled = false;
     }
     if (settled) fitGraphRef.current?.(0);
+    // Without known positions the first ones are only a spiral: the graph is shown
+    // when the worker has arranged it, not while it moves into place.
+    setArranging(!settled);
     requestDraw();
 
     let worker: Worker;
     try {
       worker = new Worker(new URL("./graph-layout.worker.ts", import.meta.url), { type: "module" });
     } catch {
+      setArranging(false);
       fitGraphRef.current?.(0);
       return;
     }
@@ -1135,11 +1126,21 @@ export function GraphCanvas({
       finished = update.done;
       if (firstUpdate) {
         firstUpdate = false;
-        if (!userMovedCameraRef.current) fitGraphRef.current?.(reduceMotion ? 0 : 420);
+        if (!settled) {
+          // The first arranged picture is shown as it is, then refined calmly.
+          for (const node of nodes) {
+            if (node.targetX === undefined || node.targetY === undefined) continue;
+            node.x = node.targetX;
+            node.y = node.targetY;
+          }
+        }
+        if (!userMovedCameraRef.current) fitGraphRef.current?.(settled && !reduceMotion ? 420 : 0);
+        setArranging(false);
       }
       if (!moveFrame) moveFrame = requestAnimationFrame(move);
     };
     worker.onerror = () => {
+      setArranging(false);
       worker.terminate();
       if (layoutWorkerRef.current === worker) layoutWorkerRef.current = null;
       if (!userMovedCameraRef.current) fitGraphRef.current?.(0);
@@ -1167,11 +1168,12 @@ export function GraphCanvas({
     });
 
     return () => {
+      setArranging(false);
       worker.terminate();
       cancelAnimationFrame(moveFrame);
       if (layoutWorkerRef.current === worker) layoutWorkerRef.current = null;
     };
-  }, [data.nodes, data.edges, layoutMode, layoutStorageKey, persistLayout, requestDraw]);
+  }, [data.nodes, data.edges, data.edgesPending, layoutMode, layoutStorageKey, persistLayout, requestDraw]);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -1340,6 +1342,7 @@ export function GraphCanvas({
             : n.node.colorId === "pending"
               ? COLORS.orphan.fill
               : fallbackColors.fill;
+        const colorPending = fill === COLORS.orphan.fill;
         const r = isSel ? n.r * 1.2 : n.r;
         const shape = nodeShape(n.node.type);
         const addedAt = freshNodes.current.get(n.node.id);
@@ -1368,7 +1371,14 @@ export function GraphCanvas({
         ct.fillStyle = theme.background; ct.fill();
         ct.globalAlpha = visibility;
         pathNodeShape(ct, n.x, n.y, r, shape);
-        ct.fillStyle = fill; ct.fill();
+        if (colorPending) {
+          // Its cluster is not known yet: an outline in the colour of its kind, filled later.
+          ct.fillStyle = theme.background; ct.fill();
+          ct.lineWidth = Math.max(1.5, r * 0.3);
+          ct.strokeStyle = fallbackColors.fill; ct.stroke();
+        } else {
+          ct.fillStyle = fill; ct.fill();
+        }
         ct.globalAlpha = 1;
       }
 
@@ -1473,9 +1483,15 @@ export function GraphCanvas({
 
   return (
     <div ref={containerRef} className="relative h-full w-full cursor-grab overflow-hidden bg-background">
+      {arranging && (
+        <div className="bb-graph-arranging" role="status">
+          <AgentSprite agent="cartographer" state="working" />
+          <span>Arranging the graph…</span>
+        </div>
+      )}
       <canvas
         ref={canvasRef}
-        className="absolute"
+        className={`absolute transition-opacity duration-300 ${arranging ? "opacity-0" : "opacity-100"}`}
         role="img"
         aria-label={`Knowledge graph with ${data.nodes.length} nodes and ${data.edges.length} connections`}
         data-layout-engine="d3-force-v7-worker"
@@ -1566,16 +1582,16 @@ export function GraphCanvas({
       />
 
       {tooltip && (
-        <div role="tooltip" className="pointer-events-none absolute z-30 w-80 rounded-md border border-white/10 bg-[#1D1B18]/95 px-3 py-3 text-[11px] text-white backdrop-blur"
+        <div role="tooltip" className="pointer-events-none absolute z-30 w-80 rounded-md border border-white/10 bg-[#1D1B18]/95 px-3 py-3 text-2xs text-white backdrop-blur"
           style={{ left: tooltip.x, top: tooltip.y }}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 break-words text-xs font-semibold leading-4">{tooltip.n.label}</div>
-            <span className="shrink-0 text-[9px] font-semibold uppercase opacity-65">{tooltip.n.type}</span>
+            <span className="shrink-0 text-2xs font-semibold opacity-65">{tooltip.n.type}</span>
           </div>
-          <div className="mt-2 line-clamp-4 text-[10px] leading-4 opacity-85">
+          <div className="mt-2 line-clamp-4 text-2xs leading-4 opacity-85">
             {tooltip.n.summary || tooltip.n.title || tooltip.n.source || "Summary not generated yet."}
           </div>
-          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-[9px]">
+          <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-2xs">
             <div><dt className="opacity-55">Connections</dt><dd className="font-medium opacity-90">{tooltip.n.degree ?? 0}</dd></div>
             {["concept", "entity", "topic", "context", "insight", "gap", "study_path"].includes(tooltip.n.type) && tooltip.n.confidenceInterval?.method !== "not_applicable" && <div><dt className="opacity-55">Evidence support</dt><dd className="font-medium opacity-90">{formatTooltipConfidence(tooltip.n.confidenceInterval?.score ?? tooltip.n.confidence, tooltip.n.confidenceInterval?.method)}</dd></div>}
             <div><dt className="opacity-55">Semantic state</dt><dd className="truncate font-medium opacity-90">{tooltip.n.semanticState || "pending"}</dd></div>
@@ -1583,10 +1599,10 @@ export function GraphCanvas({
           </dl>
           {tooltip.n.relations?.length > 0 && (
             <div className="mt-2 border-t border-white/10 pt-2">
-              <div className="mb-1 text-[9px] font-semibold uppercase opacity-55">Key relationships</div>
+              <div className="mb-1 text-2xs font-semibold opacity-55">Key relationships</div>
               <div className="space-y-1">
                 {tooltip.n.relations.slice(0, 3).map((relation: any, index: number) => (
-                  <div key={`${relation.direction}-${relation.type}-${relation.peer}-${index}`} className="flex min-w-0 items-center gap-1.5 text-[9px] leading-3 opacity-85">
+                  <div key={`${relation.direction}-${relation.type}-${relation.peer}-${index}`} className="flex min-w-0 items-center gap-1.5 text-2xs leading-3 opacity-85">
                     {relation.direction === "out"
                       ? <ArrowRight className="size-2.5 shrink-0 opacity-70" aria-label="to" />
                       : <ArrowLeft className="size-2.5 shrink-0 opacity-70" aria-label="from" />}
@@ -1598,10 +1614,10 @@ export function GraphCanvas({
             </div>
           )}
           {tooltip.n.path && (
-            <div className="mt-2 truncate border-t border-white/10 pt-2 text-[9px] opacity-55">{tooltip.n.path}</div>
+            <div className="mt-2 truncate border-t border-white/10 pt-2 text-2xs opacity-55">{tooltip.n.path}</div>
           )}
           {(tooltip.n.createdBy || tooltip.n.createdByModel) && (
-            <div className="mt-1 text-[9px] opacity-45">Created by {tooltip.n.createdBy || "system"}{tooltip.n.createdByModel ? ` using ${tooltip.n.createdByModel}` : ""}</div>
+            <div className="mt-1 text-2xs opacity-45">Created by {tooltip.n.createdBy || "system"}{tooltip.n.createdByModel ? ` using ${tooltip.n.createdByModel}` : ""}</div>
           )}
         </div>
       )}

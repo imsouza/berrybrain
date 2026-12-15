@@ -76,10 +76,14 @@ test("agents show the real job as a sprite and as text", async ({ page }) => {
   await expect(connector).toContainText("Finding connections");
   await expect(connector).toContainText("asking qwen3:4b");
   await expect(connector).toContainText(/1m \d\ds/);
-  await expect(connector.getByRole("button", { name: "Test note" })).toBeVisible();
+  await expect(connector).toContainText("Test note");
   await expect(connector.locator("svg")).toHaveAttribute("data-state", "working");
   await expect(connector.locator("svg")).toHaveAttribute("aria-hidden", "true");
   await expect(agents.getByRole("listitem").filter({ hasText: "Judge" })).toContainText("Waits until the AI is available.");
+  // The card opens the details; the note of the job opens from there.
+  await connector.getByRole("button", { name: /^Connector: Working/ }).click();
+  const details = page.getByRole("dialog", { name: "Connector, details" });
+  await expect(details.getByRole("button", { name: "Test note" })).toBeVisible();
 });
 
 test("an agent celebrates only a job that really ended", async ({ page }) => {
@@ -95,7 +99,9 @@ test("sprites stand still for people who ask for less motion", async ({ page }) 
   const durations = await page.locator(".bb-sprite[data-state=working] .bb-sprite-body").evaluateAll((items) => (
     items.map((item) => getComputedStyle(item).animationIterationCount)
   ));
-  expect(durations).toEqual(["1"]);
+  // The card and the agents of the sidebar: every working berry stands still.
+  expect(durations.length).toBeGreaterThan(0);
+  expect([...new Set(durations)]).toEqual(["1"]);
 });
 
 test("AI usage shows tokens and accepts the price of a model", async ({ page }) => {
