@@ -88,6 +88,8 @@ async def lifespan(app: FastAPI):
             problems.append("BERRYBRAIN_SESSION_SECURE_COOKIE must be true")
         if "*" in cfg.cors_origins:
             problems.append("BERRYBRAIN_CORS_ORIGINS must not contain *")
+        if cfg.auto_sign_in_owner:
+            problems.append("BERRYBRAIN_AUTO_SIGN_IN_OWNER must be false")
         if problems:
             raise RuntimeError("Unsafe production auth config: " + "; ".join(problems))
     init_database()
@@ -156,6 +158,13 @@ async def auth_middleware(request: Request, call_next):
         return await call_next(request)
     is_exempt = (request.method, request.url.path) in PUBLIC_OPERATIONS
     if is_exempt:
+        return await call_next(request)
+    # An instance that signs its owner in by itself opens the session in /auth/me,
+    # which checks the session or the setting on its own.
+    if settings.auto_sign_in_owner and (request.method, request.url.path) == (
+        "GET",
+        "/api/v1/auth/me",
+    ):
         return await call_next(request)
     authorization = request.headers.get("Authorization", "")
     bearer = (

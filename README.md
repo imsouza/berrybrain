@@ -1235,6 +1235,9 @@ Edit `.env` and set at minimum:
 | `BERRYBRAIN_OWNER_USERNAME` | Login alias for the local owner. Defaults to `admin`; set it before startup to change it. |
 | `BERRYBRAIN_ENABLE_DEFAULT_OWNER` | Creates the default local/dev owner on startup when `true`; blocked in production. |
 | `BERRYBRAIN_DEFAULT_OWNER_PASSWORD` | Default local/dev owner password. Change it before any public exposure. |
+| `BERRYBRAIN_AUTO_SIGN_IN_OWNER` | Signs a visitor without a session in as the owner. Only for demonstration and test instances: whoever reaches the address uses the instance and its AI provider. Refused in production. |
+| `BERRYBRAIN_SESSION_COOKIE_NAME`, `BERRYBRAIN_CSRF_COOKIE_NAME` | Cookie names of the session. Instances that share a domain need different names to keep their sessions apart in one browser; build the web image with `NEXT_PUBLIC_BERRYBRAIN_CSRF_COOKIE` set to the same CSRF name. |
+| `NEXT_PUBLIC_BERRYBRAIN_BASE_PATH`, `NEXT_PUBLIC_BERRYBRAIN_API_URL` | Build-time path of the interface (default `/berrybrain`) and of its API calls (default the root). Instances that share a domain each use their own path for both. |
 | `BERRYBRAIN_INTERNAL_API_URL` | Server-side API origin used by the web proxy. Defaults to `http://api:8000`; use `http://127.0.0.1:8000` when running Web outside Docker. |
 | `BERRYBRAIN_ENV_FILE` | Optional Compose environment file path. Defaults to `.env`; useful for isolated smoke tests or multiple self-hosted instances. |
 | `BERRYBRAIN_DONATION_URL` | Optional donation link shown/documented by the operator; no payment processing is built in. |

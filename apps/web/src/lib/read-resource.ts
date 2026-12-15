@@ -1,11 +1,10 @@
+import { readCsrf } from "@/lib/csrf";
 // Share concurrent reads only within the same browser session. The CSRF cookie
 // changes with login; a request started before logout must not be reused after it.
 const pending = new Map<string, Promise<unknown>>();
 
 export function currentWorkspaceReadScope(): string | null {
-  if (typeof document === "undefined") return null;
-  const token = document.cookie.match(/(?:^|;\s*)bb_csrf=([^;]+)/)?.[1];
-  return token || null;
+  return readCsrf() || null;
 }
 
 export function readResource<T = any>(url: string, timeoutMs = 15_000): Promise<T> {

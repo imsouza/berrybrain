@@ -17,6 +17,11 @@ All notable BerryBrain changes are documented here.
   status check of dictation and the Vault diagnostics of the graph now use that
   address too, and the service worker registers under the configured path.
   Calls under the path may carry up to 36 MB, like the API.
+- Add `BERRYBRAIN_AUTO_SIGN_IN_OWNER` for demonstration and test instances: a
+  visitor without a session is signed in as the owner when the interface checks
+  the session. It is refused in production. The web image now takes the name of
+  the CSRF cookie at build time (`NEXT_PUBLIC_BERRYBRAIN_CSRF_COOKIE`), so that
+  instances on one domain can each keep a session in the same browser.
 
 ## 1.6.0 - 2026-12-15
 

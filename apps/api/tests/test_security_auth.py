@@ -173,6 +173,35 @@ class SecurityAuthTest(unittest.TestCase):
         finally:
             self.settings.owner_username = previous
 
+    def test_owner_is_signed_in_automatically_only_when_configured(self) -> None:
+        app = import_module("berrybrain_api.main").app
+        self._create_user("admin@example.com")
+
+        visitor = TestClient(app)
+        self.assertEqual(visitor.get("/api/v1/auth/me").status_code, 401)
+
+        previous_environment = self.settings.environment
+        self.settings.auto_sign_in_owner = True
+        try:
+            first = visitor.get("/api/v1/auth/me")
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()["user"]["email"], "admin@example.com")
+            self.assertTrue(first.json()["isAdmin"])
+            self.assertIn("bb_session", first.cookies)
+            self.assertIn("bb_csrf", first.cookies)
+
+            # The session it opened is kept: no new one on every visit.
+            second = visitor.get("/api/v1/auth/me")
+            self.assertEqual(second.json()["sessionId"], first.json()["sessionId"])
+            self.assertNotIn("bb_session", second.cookies)
+
+            # Never in production, even when the setting is left on.
+            self.settings.environment = "production"
+            self.assertEqual(TestClient(app).get("/api/v1/auth/me").status_code, 401)
+        finally:
+            self.settings.auto_sign_in_owner = False
+            self.settings.environment = previous_environment
+
     def test_login_respects_remember_me_cookie_lifetime(self) -> None:
         app = import_module("berrybrain_api.main").app
         self._create_user("session-only@example.com")

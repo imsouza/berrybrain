@@ -3,6 +3,7 @@ import { PwaRegister } from "@/components/pwa-register";
 import berrylogo from "../../public/berrylogo.png";
 import { inter } from "@/fonts";
 import { PERFORMANCE_BOOT } from "@/lib/performance-boot";
+import { CSRF_COOKIE_NAME } from "@/lib/csrf";
 import "./globals.css";
 
 const publicBase = process.env.NEXT_PUBLIC_BERRYBRAIN_ASSET_PREFIX || "";
@@ -40,7 +41,7 @@ export default function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{function c(n){var m=document.cookie.match(new RegExp("(?:^|;\\\\s*)"+n+"=([^;]+)"));return m?decodeURIComponent(m[1]):""}var of=window.fetch;window.fetch=function(i,init){init=init||{};if(init.credentials===undefined)init.credentials="include";var method=(init.method||"GET").toUpperCase();if(method!=="GET"&&method!=="HEAD"&&method!=="OPTIONS"){var token=c("bb_csrf");if(token){var h=new Headers(init.headers||{});if(!h.has("X-CSRF-Token"))h.set("X-CSRF-Token",token);init.headers=h;}}return of(i,init);};}catch(e){}})();`,
+            __html: `(function(){try{function c(n){var m=document.cookie.match(new RegExp("(?:^|;\\\\s*)"+n+"=([^;]+)"));return m?decodeURIComponent(m[1]):""}var of=window.fetch;window.fetch=function(i,init){init=init||{};if(init.credentials===undefined)init.credentials="include";var method=(init.method||"GET").toUpperCase();if(method!=="GET"&&method!=="HEAD"&&method!=="OPTIONS"){var token=c(${JSON.stringify(CSRF_COOKIE_NAME)});if(token){var h=new Headers(init.headers||{});if(!h.has("X-CSRF-Token"))h.set("X-CSRF-Token",token);init.headers=h;}}return of(i,init);};}catch(e){}})();`,
           }}
         />
         <script
