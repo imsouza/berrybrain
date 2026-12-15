@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const BERRYBRAIN_PREFIX = "/berrybrain";
+// The path this instance is served under, set when the image is built. Several instances
+// can share one domain, each under its own path; without one, it is /berrybrain.
+const BERRYBRAIN_PREFIX = (process.env.NEXT_PUBLIC_BERRYBRAIN_BASE_PATH || "/berrybrain").replace(/\/+$/, "");
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -19,5 +21,7 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/berrybrain", "/berrybrain/:path*"],
+  // A matcher must be a literal, so every page reaches the check of the prefix above. The
+  // API at the root goes straight to its proxy: what passes here is held in memory.
+  matcher: ["/((?!api/|_next/static|_next/image).*)"],
 };

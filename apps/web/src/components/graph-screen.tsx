@@ -569,7 +569,7 @@ export function GraphScreen({
     const d = data as { nodes: GraphNode[] } | null | undefined;
     if (apiUrl === "__demo__" || !d || d.nodes.length > 0) return;
     let cancelled = false;
-    apiFetch("/api/v1/vault/debug/vault-graph-pipeline")
+    apiFetch(`${apiUrl}/api/v1/vault/debug/vault-graph-pipeline`)
       .then((r) => (r.ok ? r.json() : null))
       .then((p) => {
         if (cancelled || !p) return;

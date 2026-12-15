@@ -10,6 +10,13 @@ All notable BerryBrain changes are documented here.
   just closes. In Settings they see the sections that change their own browser
   (Appearance, Performance mode, Font and Editor) with a note that the owner sets
   up the rest.
+- Let several instances share one domain, each under its own path. The path the
+  middleware serves comes from `NEXT_PUBLIC_BERRYBRAIN_BASE_PATH` instead of a
+  fixed `/berrybrain`, and the web image takes `NEXT_PUBLIC_BERRYBRAIN_API_URL`
+  at build time so that the browser calls the API of its own instance. The
+  status check of dictation and the Vault diagnostics of the graph now use that
+  address too, and the service worker registers under the configured path.
+  Calls under the path may carry up to 36 MB, like the API.
 
 ## 1.6.0 - 2026-12-15
 

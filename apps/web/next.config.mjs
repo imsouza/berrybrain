@@ -13,6 +13,9 @@ const nextConfig = {
     // A cloud answer takes up to 80s. A local model on a modest computer may need
     // the whole BERRYBRAIN_LOCAL_AI_TIMEOUT (300s): the proxy must wait longer than that.
     proxyTimeout,
+    // Calls under the base path pass through the middleware, which holds the body in
+    // memory and cuts it at 10 MB by default. The API accepts up to 36 MB (attachments).
+    middlewareClientMaxBodySize: "36mb",
     // Keep builds viable on the small local-first host without starving services.
     cpus: 1,
     webpackMemoryOptimizations: true,
