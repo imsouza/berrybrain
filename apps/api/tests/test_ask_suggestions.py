@@ -54,6 +54,26 @@ class AskSuggestionsTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(all(item["nodeIds"] for item in result["questions"]))
 
+    async def test_the_first_suggestions_ask_different_kinds_of_question(self) -> None:
+        with self.factory() as session:
+            for name in ("Sleep", "Memory", "Coffee", "Naps", "Review"):
+                session.add(
+                    GraphNodeRecord(
+                        type="note",
+                        label=name,
+                        status="confirmed",
+                        semantic_status="active",
+                    )
+                )
+            session.commit()
+
+        with patch("berrybrain_api.routers.ask.SessionLocal", self.factory):
+            result = await get_suggestions(BackgroundTasks(), limit=12)
+
+        first = [item["prompt"] for item in result["questions"][:4]]
+        kinds = {prompt.split('"')[0] for prompt in first}
+        self.assertEqual(len(kinds), 4, first)
+
     async def test_suggestions_are_derived_from_live_graph_artifacts(self) -> None:
         with self.factory() as session:
             cluster = SemanticClusterRecord(

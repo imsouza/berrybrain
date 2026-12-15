@@ -30,6 +30,13 @@ const config: Config = {
         warning: token("--color-warning"),
         danger: token("--color-danger"),
       },
+      // Nothing in the interface is smaller than 12 px.
+      fontSize: {
+        "2xs": ["0.75rem", { lineHeight: "1.125rem" }],
+        xs: ["0.8125rem", { lineHeight: "1.25rem" }],
+        sm: ["0.875rem", { lineHeight: "1.375rem" }],
+        base: ["0.9375rem", { lineHeight: "1.5rem" }],
+      },
       // A border without a colour class uses the theme, not Tailwind's light gray.
       borderColor: { DEFAULT: "var(--color-border)" },
     }

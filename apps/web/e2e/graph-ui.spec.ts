@@ -61,7 +61,7 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(quickNote).toBeVisible({ timeout: 60_000 });
     await quickNote.fill("An idea retained while the overview loads.");
     await expect(page.getByRole("region", { name: "Knowledge overview loading" })).toBeVisible();
-    const askInput = page.getByPlaceholder("Ask a question about your notes, concepts, or connections...");
+    const askInput = page.getByPlaceholder("Ask about your notes, concepts or connections…");
     await askInput.fill("What can I write next?");
     await expect(askInput).toHaveValue("What can I write next?");
     await expect.poll(() => Boolean(finishSummary)).toBe(true);
@@ -72,7 +72,7 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
-  test("settles a 42-node worker-driven graph from a compact animated start", async ({ page }) => {
+  test("shows a 42-node worker-driven graph only once it is arranged", async ({ page }) => {
     const nodes = Array.from({ length: 42 }, (_, index) => ({
       id: `bubble_${index}`,
       type: index % 4 === 0 ? "concept" : "note",
@@ -98,10 +98,23 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(canvas).toHaveAttribute("data-node-border", "none");
     await expect(canvas).toHaveAttribute("data-edge-policy", "all-visible");
     await expect(canvas).toHaveAttribute("data-drag-physics", "linked-neighbors");
-    const compactFrame = await canvas.screenshot();
+    // The first positions are only a spiral: the Cartographer covers them until the
+    // worker has arranged the graph, so it never reshuffles in front of the reader.
+    await expect(page.getByText("Arranging the graph…")).toHaveCount(0, { timeout: 30_000 });
+    const sample = () => canvas.evaluate((element: HTMLCanvasElement) => {
+      const context = element.getContext("2d")!;
+      const { data } = context.getImageData(0, 0, element.width, element.height);
+      const points: number[] = [];
+      for (let index = 0; index < data.length; index += 4 * 97) points.push(data[index] + data[index + 1] * 256 + data[index + 2] * 65536);
+      return points;
+    });
+    const arranged = await sample();
+    expect(new Set(arranged).size).toBeGreaterThan(1);
     await page.waitForTimeout(900);
-    const settlingFrame = await canvas.screenshot();
-    expect(compactFrame.equals(settlingFrame)).toBeFalsy();
+    const later = await sample();
+    // Once shown, only calm refinements follow: most of the picture stays in place.
+    const changed = arranged.filter((value, index) => value !== later[index]).length;
+    expect(changed / arranged.length).toBeLessThan(0.25);
   });
 
   test("graph ask success returns grounded answer", async ({ page }) => {
@@ -1127,8 +1140,10 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(page.getByRole("button", { name: /Back to graph/i })).toBeVisible();
     const navigation = page.getByRole("complementary", { name: "Navigation" });
     await expect(navigation).toBeVisible();
-    // One logo for each theme; only one of them is displayed.
-    await expect(navigation.getByAltText("BerryBrain").filter({ visible: true })).toHaveCount(1);
+    // One logo: the berry and the name, which work in both themes.
+    const brand = navigation.getByRole("button", { name: "Go to Brain" });
+    await expect(brand).toBeVisible();
+    await expect(brand).toHaveText("BerryBrain");
     const visibleText = await page.locator("body").innerText();
     for (const internalKey of [
       "layoutBrain",
@@ -1146,8 +1161,8 @@ test.describe("Graph UI tests - fix-new-version.md §11.4", () => {
     await expect(page).toHaveURL(/\/brain\?graph=open$/, { timeout: 15_000 });
 
     await page.goto("/graph/nodes/11");
-    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Delete node" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete node" }).click();
     await expect(page).toHaveURL(/\/brain\?graph=open&refresh=node-deleted$/, { timeout: 15_000 });
     await expect(page.getByText("Node deletion and affected-subgraph recalculation completed.")).toBeVisible({ timeout: 45_000 });
     await page.reload();

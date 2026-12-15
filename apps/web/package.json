@@ -1,6 +1,6 @@
 {
   "name": "@berrybrain/web",
-  "version": "1.5.3",
+  "version": "1.6.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -19,6 +19,7 @@
     "katex": "^0.19.0",
     "lucide-react": "^1.31.0",
     "mermaid": "^11.17.2",
+    "motion": "^15.0.2",
     "next": "^15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

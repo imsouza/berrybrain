@@ -106,8 +106,8 @@ export const I18N: Record<LangKind, Record<string, string>> = {
     showInsightNodes: "Show insights",
 
     // notifications page
-    alertsAndStatus: "Alerts and Status",
-    alertsAndStatusDesc: "System state and pending actions.",
+    alertsAndStatus: "Notifications",
+    alertsAndStatusDesc: "What needs you, and what BerryBrain finished.",
     allGoodState: "All good.",
     noAlertsSystem: "No alerts or errors in the system.",
     loadingAlerts: "Loading...",
@@ -116,7 +116,7 @@ export const I18N: Record<LangKind, Record<string, string>> = {
 
     // activity
     activityTitle: "Automatic Activity",
-    activityDesc: "Timeline of what the BerryBrain did recently.",
+    activityDesc: "Everything BerryBrain did with your notes, newest first.",
     allFilter: "All",
     completedLabel: "Completed",
     runningLabel: "Running",
@@ -345,14 +345,6 @@ export const I18N: Record<LangKind, Record<string, string>> = {
     graphEmptyDesc: "Adjust filters or wait for note processing to build the graph.",
     filterHidden: "Current filters are hiding nodes from the graph.",
     workerNoHeartbeat: "No worker signal. Graph processing may be stalled.",
-    diagVaultMissing: "Vault not found by server.",
-    diagNoNotes: "No notes scanned yet.",
-    diagJobsPending: "Notes scanned, but jobs are pending.",
-    diagJobsFailed: "Graph jobs failed.",
-    diagHiddenByFilters: "Graph has nodes, but filters are hiding them.",
-    diagLastGraphJobFailed: "Last graph job failed.",
-    diagWorkerNoHeartbeat: "No worker heartbeat received.",
-    diagDbNotWritable: "Database is not writable.",
     homeGreeting: "Welcome back",
     keepWriting: "Keep writing to strengthen your second brain.",
     creatingNote: "Creating note...",

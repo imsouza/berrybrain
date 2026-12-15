@@ -1,7 +1,10 @@
 "use client";
 
-import { WorkspaceProvider, useWorkspace, appPath } from "@/contexts/workspace-context";
+import { WorkspaceProvider, useWorkspace, appPath, type MonitorTab } from "@/contexts/workspace-context";
+import { measureDevice } from "@/lib/performance-mode";
 import { RequiredAiSetup } from "./required-ai-setup";
+import { UserQuestions } from "@/components/ui/ask-user";
+import { AgentDetailsHost } from "@/components/agents/agent-details";
 import { WorkspaceSidebar } from "./sidebar/workspace-sidebar";
 import { NoteEditor } from "./editor/note-editor";
 import type { EditorSelectionContext } from "./ask-editor-diff-plan";
@@ -12,7 +15,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { CircleHelp, Menu, Network, Settings } from "lucide-react";
+import { CircleHelp, Menu, Network, Settings, Sparkles, X } from "lucide-react";
 
 const CommandPalette = dynamic(() => import("./command-palette").then((module) => module.CommandPalette));
 const ObservabilityPanel = dynamic(() => import("./observability-panel").then((module) => module.ObservabilityPanel));
@@ -113,14 +116,19 @@ function Shell({ children }: { children?: ReactNode }) {
       w.setGraphOpen(true);
     }
     const monitor = params.get("monitor");
-    if (monitor === "open") {
-      w.setMonitorOpen(true);
+    const monitorTabs: MonitorTab[] = ["live", "agents", "jobs", "usage", "health", "logs", "stats"];
+    if (monitor === "open" || monitorTabs.includes(monitor as MonitorTab)) {
+      w.setMonitorOpen(true, monitor === "open" ? "live" : monitor as MonitorTab);
       const url = new URL(window.location.href);
       url.searchParams.delete("monitor");
       window.history.replaceState({}, "", url.toString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
+  useEffect(() => {
+    // The automatic performance mode looks at how fast this device draws, once it is idle.
+    void measureDevice();
+  }, []);
   useEffect(() => {
     router.prefetch(appPath("/ask") as Route);
     router.prefetch(appPath("/activity") as Route);
@@ -136,7 +144,16 @@ function Shell({ children }: { children?: ReactNode }) {
   }, [router]);
   return (
     <main className="bb-workspace flex h-[100dvh] overflow-hidden bg-background pb-14 text-foreground sm:pb-0">
-      {w.cmdOpen && <CommandPalette open onClose={() => w.setCmdOpen(false)} onNavigate={w.openNote} onCreateNote={() => w.createDraft()} onScanVault={w.scanVault} onCreateDraft={() => w.createDraft()} apiUrl={w.api} />}
+      {w.cmdOpen && <CommandPalette open onClose={() => w.setCmdOpen(false)} onNavigate={w.openNote} onCreateNote={() => w.createDraft()} onScanVault={w.scanVault} onCreateDraft={() => w.createDraft()} apiUrl={w.api} knownNotes={w.notes} go={{
+        home: () => { w.closeNote(); w.setGraphOpen(false); router.push(appPath("/brain") as Route); },
+        graph: () => w.setGraphOpen(true),
+        ask: (question) => router.push(appPath(`/ask${question ? `?q=${encodeURIComponent(question)}` : ""}`) as Route),
+        activity: () => router.push(appPath("/activity") as Route),
+        notifications: () => router.push(appPath("/notifications") as Route),
+        monitor: (tab) => w.setMonitorOpen(true, tab),
+        settings: () => w.setSettingsOpen(true),
+        guide: () => w.setGuideOpen(true),
+      }} />}
       {w.monitorOpen && <ObservabilityPanel open initialTab={w.monitorTab} apiUrl={w.api} onOpenNote={(path) => { w.setMonitorOpen(false); void w.openNote(path); }} onClose={() => w.setMonitorOpen(false)} />}
       {w.settingsOpen && <SettingsPanel open onClose={() => w.setSettingsOpen(false)} apiUrl={w.api} />}
       {w.guideOpen && <GuidePanel
@@ -151,6 +168,8 @@ function Shell({ children }: { children?: ReactNode }) {
         onOpenChange={setTourOpen}
       />
       <RequiredAiSetup demo={isDemo} />
+      <AgentDetailsHost apiUrl={w.api} onOpenNote={(path) => { w.setMonitorOpen(false); void w.openNote(path); }} />
+      <UserQuestions />
 
       {w.toasts.length > 0 && (
         <div className="fixed bottom-[4.5rem] right-4 z-50 flex flex-col gap-2 sm:bottom-4" role="alert" aria-live="polite">
@@ -209,54 +228,53 @@ function Shell({ children }: { children?: ReactNode }) {
         const currentFolder = activeNote.folder || (activeNote.path.includes("/") ? activeNote.path.slice(0, activeNote.path.lastIndexOf("/")) : "inbox");
         const baseQuery = editorPromptSeed || (
           editorContextScope === "selection" && activeSelection
-            ? `Sobre o trecho selecionado da nota "${activeNote.title}" (${activeSelection.isUnsavedDraft ? "rascunho local não salvo" : `revisão salva ${(activeSelection.noteRevision || "local").slice(0, 8)}`}): "${activeSelection.text.slice(0, 400)}" — `
+            ? `About the selected passage of the note "${activeNote.title}" (${activeSelection.isUnsavedDraft ? "unsaved local draft" : `saved revision ${(activeSelection.noteRevision || "local").slice(0, 8)}`}): "${activeSelection.text.slice(0, 400)}" — `
             : editorContextScope === "vault"
-              ? `Considerando o vault/pasta "${currentFolder}" e a nota "${activeNote.title}": `
-              : `Sobre a nota "${activeNote.title}": `
+              ? `Considering the folder "${currentFolder}" and the note "${activeNote.title}": `
+              : `About the note "${activeNote.title}": `
         );
         const buildIntentPrompt = (intent: "explain" | "summarize" | "reorganize" | "connections" | "suggest") => {
           const targetDesc =
             editorContextScope === "selection" && activeSelection
-              ? `o trecho selecionado ("${activeSelection.text.slice(0, 400)}") da nota "${activeNote.title}"`
+              ? `the selected passage ("${activeSelection.text.slice(0, 400)}") of the note "${activeNote.title}"`
               : editorContextScope === "vault"
-                ? `a nota "${activeNote.title}" no contexto de "${currentFolder}"`
-                : `a nota "${activeNote.title}"`;
+                ? `the note "${activeNote.title}" in the context of "${currentFolder}"`
+                : `the note "${activeNote.title}"`;
           switch (intent) {
             case "explain":
-              return `Explique ${targetDesc} usando as fontes verificadas.`;
+              return `Explain ${targetDesc} using the verified sources.`;
             case "summarize":
-              return `Resuma ${targetDesc} destacando os pontos principais.`;
+              return `Summarize ${targetDesc}, highlighting the main points.`;
             case "reorganize":
-              return `Reorganize ${targetDesc} em seções Markdown claras.`;
+              return `Reorganize ${targetDesc} into clear Markdown sections.`;
             case "connections":
-              return `Quais conexões verificadas existem no grafo para ${targetDesc}?`;
+              return `Which verified connections does the graph have for ${targetDesc}?`;
             case "suggest":
-              return `Sugira um complemento fundamentado para ${targetDesc}.`;
+              return `Suggest a grounded addition to ${targetDesc}.`;
           }
         };
         return (
           <aside className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-border bg-background shadow-2xl lg:w-[min(620px,65vw)]" aria-label="Ask BerryBrain beside note">
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-4 py-2 text-xs">
-              <span className="truncate font-semibold">Ask beside: {activeNote.title}</span>
-              <button className="bb-action px-2 py-1" onClick={() => setEditorAskOpen(false)} aria-label="Close Ask panel">Close</button>
-            </div>
-            <div className="shrink-0 space-y-2 border-b border-border bg-surface/40 px-4 py-2.5 text-[11px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-muted">
-                <span>
-                  Only saved BerryBrain content is retrieved. Unsaved editor text is not sent automatically.
-                </span>
-                <span className="rounded border border-border bg-panel px-2 py-0.5 font-mono text-[10px] text-foreground">
-                  {isUnsavedDraft
-                    ? `Unsaved draft · base rev ${(activeNote.content_hash || "local").slice(0, 8)}`
-                    : `Saved rev ${(activeNote.content_hash || "local").slice(0, 8)}`}
-                </span>
+            <div className="flex shrink-0 items-center gap-3 border-b border-border bg-panel px-4 py-3">
+              <Sparkles className="size-4 shrink-0 text-accent" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-muted">Ask beside the note</p>
+                <h2 className="truncate text-[0.9375rem] font-semibold">{activeNote.title}</h2>
               </div>
+              <span className="bb-chip shrink-0 font-mono !text-xs" title="Ask reads the saved version of the note">
+                {isUnsavedDraft
+                  ? `Unsaved draft · base rev ${(activeNote.content_hash || "local").slice(0, 8)}`
+                  : `Saved rev ${(activeNote.content_hash || "local").slice(0, 8)}`}
+              </span>
+              <button type="button" className="bb-icon-button" onClick={() => setEditorAskOpen(false)} aria-label="Close Ask panel"><X className="size-[1.125rem]" aria-hidden="true" /></button>
+            </div>
+            <div className="shrink-0 space-y-2.5 border-b border-border bg-surface/50 px-4 py-3">
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Ask context scope">
-                <span className="text-muted">Context:</span>
+                <span className="w-16 shrink-0 text-xs text-muted">Context</span>
                 <button
                   type="button"
                   aria-pressed={editorContextScope === "saved_note"}
-                  className={`rounded-md border px-2 py-0.5 text-[11px] ${editorContextScope === "saved_note" ? "border-accent bg-accent-soft text-accent font-medium" : "border-border bg-panel text-muted hover:text-foreground"}`}
+                  className="bb-chip"
                   onClick={() => { setEditorContextScope("saved_note"); setEditorPromptSeed(""); }}
                 >
                   Saved note
@@ -264,7 +282,7 @@ function Shell({ children }: { children?: ReactNode }) {
                 <button
                   type="button"
                   aria-pressed={editorContextScope === "vault"}
-                  className={`rounded-md border px-2 py-0.5 text-[11px] ${editorContextScope === "vault" ? "border-accent bg-accent-soft text-accent font-medium" : "border-border bg-panel text-muted hover:text-foreground"}`}
+                  className="bb-chip"
                   onClick={() => { setEditorContextScope("vault"); setEditorPromptSeed(""); }}
                 >
                   Current vault/folder ({currentFolder})
@@ -273,7 +291,7 @@ function Shell({ children }: { children?: ReactNode }) {
                   type="button"
                   disabled={!activeSelection}
                   aria-pressed={editorContextScope === "selection"}
-                  className={`rounded-md border px-2 py-0.5 text-[11px] disabled:opacity-45 ${editorContextScope === "selection" ? "border-accent bg-accent-soft text-accent font-medium" : "border-border bg-panel text-muted hover:text-foreground"}`}
+                  className="bb-chip disabled:opacity-45"
                   onClick={() => { if (activeSelection) { setEditorContextScope("selection"); setEditorPromptSeed(""); } }}
                 >
                   {activeSelection
@@ -282,7 +300,7 @@ function Shell({ children }: { children?: ReactNode }) {
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Editor Ask actions">
-                <span className="text-muted">Intent:</span>
+                <span className="w-16 shrink-0 text-xs text-muted">Ask to</span>
                 {(
                   [
                     ["explain", "Explain"],
@@ -295,13 +313,14 @@ function Shell({ children }: { children?: ReactNode }) {
                   <button
                     key={intent}
                     type="button"
-                    className="bb-action px-2 py-0.5 text-[11px]"
+                    className="bb-action h-8 px-3 text-sm"
                     onClick={() => setEditorPromptSeed(buildIntentPrompt(intent))}
                   >
                     {label}
                   </button>
                 ))}
               </div>
+              <p className="text-xs text-muted">Only saved BerryBrain content is retrieved. Unsaved editor text is not sent automatically.</p>
             </div>
             <GraphScreen
               key={activeNote.path}
@@ -374,7 +393,7 @@ function MobileWorkspaceBar({ onMenu }: { onMenu: () => void }) {
       </button>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{title}</div>
-        <div className="text-[10px] text-muted-soft">{w.jobs.filter((job) => job.status === "pending").length ? "Processing queue active" : "Saved workspace"}</div>
+        <div className="text-2xs text-muted-soft">{w.jobs.filter((job) => job.status === "pending").length ? "Processing queue active" : "Saved workspace"}</div>
       </div>
       <button className="rounded-lg p-2 text-muted hover:bg-surface hover:text-foreground" onClick={() => w.setGraphOpen(!w.graphOpen)} aria-label="Toggle graph">
         <Network className="size-4" aria-hidden="true" />

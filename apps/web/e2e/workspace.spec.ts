@@ -148,11 +148,13 @@ test.describe("Authenticated workspace quality", () => {
   test("sidebar folder changes carry the browser CSRF token", async ({ page, context }) => {
     await openWorkspace(page, context);
     const folderName = `e2e-csrf-${Date.now()}`;
-    page.once("dialog", (dialog) => dialog.accept(folderName));
     const created = page.waitForResponse((response) =>
       response.url().endsWith("/api/v1/folders") && response.request().method() === "POST",
     );
     await page.getByTitle("Create folder", { exact: true }).click();
+    const newFolder = page.getByRole("dialog", { name: "New folder" });
+    await newFolder.getByLabel("Folder name").fill(folderName);
+    await newFolder.getByRole("button", { name: "Create folder" }).click();
     const createResponse = await created;
     expect(createResponse.status()).toBe(201);
     expect(createResponse.request().headers()["x-csrf-token"]).toBeTruthy();
@@ -161,11 +163,11 @@ test.describe("Authenticated workspace quality", () => {
       .locator(".group", { hasText: folderName });
     await expect(folder).toBeVisible();
     await folder.hover();
-    page.once("dialog", (dialog) => dialog.accept());
     const deleted = page.waitForResponse((response) =>
       response.url().includes(`/api/v1/folders/${folderName}`) && response.request().method() === "DELETE",
     );
     await folder.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete folder" }).click();
     const deleteResponse = await deleted;
     expect(deleteResponse.ok()).toBeTruthy();
     expect(deleteResponse.request().headers()["x-csrf-token"]).toBeTruthy();
@@ -203,7 +205,8 @@ test.describe("Authenticated workspace quality", () => {
         await route.continue();
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      // Long enough for a slow machine to show the creating state before the answer.
+      await new Promise((resolve) => setTimeout(resolve, 900));
       await route.fulfill({
         status: 201,
         contentType: "application/json",
@@ -525,7 +528,8 @@ test.describe("Authenticated workspace quality", () => {
     expect(await page.evaluate(() => (window as Window & { __berrybrainClientNavigation?: string }).__berrybrainClientNavigation)).toBe("retained");
 
     for (const label of ["Home", "Graph"]) {
-      const button = page.getByRole("button", { name: label, exact: true });
+      // The buttons of the Ask page; the sidebar has its own Home.
+      const button = page.getByRole("button", { name: label, exact: true }).and(page.locator(".bb-action"));
       const icon = button.locator("svg");
       const text = button.locator("span");
       const [iconBox, textBox] = await Promise.all([icon.boundingBox(), text.boundingBox()]);
@@ -536,7 +540,8 @@ test.describe("Authenticated workspace quality", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const label of ["Home", "Graph"]) {
-      const button = page.getByRole("button", { name: label, exact: true });
+      // The buttons of the Ask page; the sidebar has its own Home.
+      const button = page.getByRole("button", { name: label, exact: true }).and(page.locator(".bb-action"));
       const [iconBox, textBox] = await Promise.all([
         button.locator("svg").boundingBox(),
         button.locator("span").boundingBox(),
@@ -623,7 +628,7 @@ test.describe("Authenticated workspace quality", () => {
     await page.keyboard.press("Control+KeyK");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await expect(palette).toBeVisible();
-    await expect(palette.getByRole("textbox")).toBeFocused();
+    await expect(palette.getByRole("combobox")).toBeFocused();
     await expect(palette.getByRole("option", { name: /New note/ })).toBeVisible();
 
     await page.keyboard.press("Enter");
@@ -634,7 +639,7 @@ test.describe("Authenticated workspace quality", () => {
 
     await page.keyboard.press("Control+KeyK");
     await expect(palette).toBeVisible();
-    await expect(palette.getByRole("textbox")).toBeFocused();
+    await expect(palette.getByRole("combobox")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
   });
@@ -664,8 +669,8 @@ test.describe("Authenticated workspace quality", () => {
       }
     });
     await page.getByRole("button", { name: "More actions" }).click();
-    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("menuitem", { name: "Remove note" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete note" }).click();
     await expect(page.getByText("Failed to remove note.")).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Editor" })).toBeVisible();
   });
@@ -761,7 +766,7 @@ test.describe("Authenticated workspace quality", () => {
     await openWorkspace(page, context);
 
     await page.getByRole("button", { name: "Monitor", exact: true }).first().click();
-    const monitor = page.getByRole("heading", { name: "Monitor" }).locator("..").locator("..");
+    const monitor = page.getByRole("dialog", { name: "Monitor" });
     await monitor.getByRole("button", { name: "Health", exact: true }).click();
     await expect(monitor.getByText("Queue SLO")).toBeVisible();
     await expect(monitor.getByText(/Within target|Approaching limit|Action required/)).toBeVisible();
@@ -801,7 +806,8 @@ test.describe("Authenticated workspace quality", () => {
     await openWorkspace(page, context);
 
     await page.getByRole("button", { name: "Monitor", exact: true }).first().click();
-    const monitor = page.getByRole("heading", { name: "Monitor" }).locator("..").locator("..");
+    const monitor = page.getByRole("dialog", { name: "Monitor" });
+    await monitor.getByRole("button", { name: "Jobs", exact: true }).click();
     await monitor.getByRole("button", { name: "Cancel", exact: true }).click();
 
     await expect(monitor.getByText("Cancellation requested for job #41.")).toBeVisible();

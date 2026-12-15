@@ -1,47 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeftRight, CircleUserRound, LogOut, Settings } from "lucide-react";
 
 import { getApiUrl, appPath } from "@/contexts/workspace-context";
 import { clearAuthenticatedSessionCache } from "@/lib/auth-session-cache";
-import {
-  AccountSettingsDialog,
-  readCsrf,
-  type MeUser,
-} from "@/components/public-site/user-menu";
+import { readCsrf } from "@/lib/csrf";
+import { AccountSettingsDialog, useOwner } from "@/components/account/account-settings";
 
-const personIcon = (
-  <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={2}
-      d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-    />
-  </svg>
-);
-
+/** The owner's menu at the foot of the sidebar: settings, switch account, sign out. */
 export function AccountMenu() {
   const apiUrl = getApiUrl();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [user, setUser] = useState<MeUser | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const { user, reload } = useOwner(apiUrl);
   const [open, setOpen] = useState(false);
-
-  const loadMe = useCallback(async () => {
-    try {
-      const res = await fetch(`${apiUrl}/api/v1/auth/me`, { credentials: "include" });
-      setUser(res.ok ? ((await res.json()).user as MeUser) : null);
-    } catch {
-      setUser(null);
-    }
-  }, [apiUrl]);
+  /** Where the menu opens, in the window: the sidebar clips anything that leaves it. */
+  const [place, setPlace] = useState<{ left: number; bottom: number } | null>(null);
 
   useEffect(() => {
-    loadMe();
-  }, [loadMe]);
+    if (!open) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    menuRef.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
 
   const logout = useCallback(
-    async (dest: string) => {
+    async (destination: string) => {
       try {
         await fetch(`${apiUrl}/api/v1/auth/logout`, {
           method: "POST",
@@ -52,7 +41,7 @@ export function AccountMenu() {
         // Navigation still moves the user to the expected account boundary.
       } finally {
         clearAuthenticatedSessionCache();
-        window.location.href = appPath(dest);
+        window.location.href = appPath(destination);
       }
     },
     [apiUrl],
@@ -60,57 +49,66 @@ export function AccountMenu() {
 
   if (!user) {
     return (
-      <button
-        className="rounded-lg p-1 text-muted hover:bg-surface"
-        onClick={() => (window.location.href = appPath("/login"))}
-        aria-label="Login"
-      >
-        {personIcon}
+      <button className="bb-icon-button" onClick={() => (window.location.href = appPath("/login"))} aria-label="Login">
+        <CircleUserRound className="size-4" aria-hidden="true" />
       </button>
     );
   }
 
+  const name = user.displayName || user.email;
   return (
     <div className="relative">
       <button
-        className="rounded-lg p-1 text-muted hover:bg-surface"
-        onClick={() => setOpen((value) => !value)}
+        className="bb-icon-button"
+        onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setPlace({ left: Math.max(8, Math.min(box.left - 8, window.innerWidth - 232)), bottom: window.innerHeight - box.top + 8 });
+          setOpen((value) => !value);
+        }}
         aria-label="Account"
-        title={user.displayName || user.email}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={name}
       >
-        {personIcon}
+        <CircleUserRound className="size-4" aria-hidden="true" />
       </button>
-      {open && (
+      {open && createPortal(
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute bottom-full right-0 z-50 mb-1 w-48 overflow-hidden rounded-lg border border-border bg-panel text-xs shadow-lg">
-            <div className="truncate border-b border-border/50 px-3 py-2 text-[10px] text-muted">
-              {user.email}
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div ref={menuRef} role="menu" aria-label="Account" className="bb-popover fixed z-50 w-56 p-1.5" style={place ?? undefined}>
+            <div className="px-2.5 pb-2 pt-1.5">
+              <p className="truncate text-sm font-medium text-foreground">{user.displayName || "Owner"}</p>
+              <p className="truncate text-xs text-muted">{user.email}</p>
             </div>
             <button
-              className="block w-full px-3 py-2 text-left text-foreground hover:bg-surface"
+              role="menuitem"
+              className="bb-menu-item"
               onClick={() => {
                 setOpen(false);
                 dialogRef.current?.showModal();
               }}
             >
+              <Settings className="size-4" aria-hidden="true" />
               Account settings
             </button>
-            <button className="block w-full px-3 py-2 text-left text-foreground hover:bg-surface" onClick={() => logout("/login")}>
+            <button role="menuitem" className="bb-menu-item" onClick={() => logout("/login")}>
+              <ArrowLeftRight className="size-4" aria-hidden="true" />
               Switch account
             </button>
-            <button className="block w-full px-3 py-2 text-left text-danger hover:bg-surface" onClick={() => logout("/")}>
+            <button role="menuitem" className="bb-menu-item bb-menu-item--danger" onClick={() => logout("/")}>
+              <LogOut className="size-4" aria-hidden="true" />
               Sign out
             </button>
           </div>
-        </>
+        </>,
+        document.body,
       )}
       <AccountSettingsDialog
         ref={dialogRef}
         apiUrl={apiUrl}
         user={user}
         onClose={() => dialogRef.current?.close()}
-        onChanged={loadMe}
+        onChanged={reload}
       />
     </div>
   );

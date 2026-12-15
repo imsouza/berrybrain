@@ -1,18 +1,22 @@
 "use client";
 
-import Image from "next/image";
+import { serverTime } from "@/lib/dates";
 import type { Route } from "next";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import berrylogo from "../../../public/berrylogo.png";
-import berrylogoDark from "../../../public/berrylogo-dark.png";
 import { pollResource } from "@/lib/poll-resource";
+import berryMark from "../../../public/berry-mark.svg";
 import packageMetadata from "../../../package.json";
 import { useWorkspace, appPath, apiFetch } from "@/contexts/workspace-context";
 import { AccountMenu } from "@/components/sidebar/account-menu";
 import { t } from "@/i18n";
+import { askConfirmation, askText } from "@/components/ui/ask-user";
 import { workerHeartbeatStale } from "@/lib/diagnostics";
-import { Home, MessageSquare, Network, Activity, Settings, Plus, ArrowUpDown, ArrowDown, ArrowUp } from "lucide-react";
+import { Home, MessageSquare, Network, Activity, Settings, Plus, ArrowUpDown, ArrowDown, ArrowUp, Bell, CircleHelp, FolderPlus } from "lucide-react";
+import { AgentSprite } from "@/components/agents/agent-sprite";
+import { AgentDock } from "@/components/agents/agent-dock";
+import { useAgents } from "@/components/agents/agents-store";
+import { jobLabel } from "@/lib/job-labels";
 
 const appVersion = process.env.NEXT_PUBLIC_BERRYBRAIN_VERSION || packageMetadata.version;
 
@@ -63,6 +67,14 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
   const pathname = usePathname();
   const isDemo = pathname === "/demo" || pathname.endsWith("/demo");
   const [attentionCount, setAttentionCount] = useState(0);
+  const agents = useAgents(isDemo ? "__demo__" : w.api);
+  const busyNotes = useMemo(() => {
+    const map = new Map<string, { agent: string; name: string; type: string }>();
+    for (const agent of agents.snapshot?.agents ?? []) {
+      for (const job of agent.jobs) if (job.notePath && !map.has(job.notePath)) map.set(job.notePath, { agent: agent.id, name: agent.name, type: job.type });
+    }
+    return map;
+  }, [agents.snapshot]);
   const [notificationRevision, setNotificationRevision] = useState(0);
   const [folders, setFolders] = useState<FolderInfo[]>([]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -169,7 +181,7 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
     const order = new Map(noteOrder.map((path, index) => [path, index]));
     const parseTs = (val?: string | null) => {
       if (!val) return 0;
-      const ms = Date.parse(val);
+      const ms = serverTime(val);
       return Number.isFinite(ms) ? ms : 0;
     };
     for (const [folder, items] of map) {
@@ -232,7 +244,7 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
     const parseTs = (val?: string | null) => {
       if (!val) return 0;
-      const ms = Date.parse(val);
+      const ms = serverTime(val);
       return Number.isFinite(ms) ? ms : 0;
     };
 
@@ -321,12 +333,14 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
   async function createFolder(parentPath = "") {
     if (w.demo) return;
-    const name = window.prompt(parentPath ? `New folder inside ${parentPath}:` : "Folder name:");
-    if (!name?.trim()) return;
+    const name = await askText({
+      title: parentPath ? `New folder in ${parentPath}` : "New folder", label: "Folder name", action: "Create folder",
+    });
+    if (!name) return;
     const response = await apiFetch(`${w.api}/api/v1/folders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), parent_path: parentPath }),
+      body: JSON.stringify({ name, parent_path: parentPath }),
     });
     if (!response.ok) {
       w.toast("Failed to create folder.", "error");
@@ -338,12 +352,12 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
   async function renameFolder(path: string, currentName: string) {
     if (w.demo) return;
-    const name = window.prompt("New folder name:", currentName);
-    if (!name?.trim() || name.trim() === currentName) return;
+    const name = await askText({ title: "Rename folder", label: "Folder name", value: currentName, action: "Rename" });
+    if (!name || name === currentName) return;
     const response = await apiFetch(`${w.api}/api/v1/folders/${encodeFolder(path)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim() }),
+      body: JSON.stringify({ name }),
     });
     if (!response.ok) {
       w.toast("Failed to rename folder.", "error");
@@ -356,7 +370,9 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
   async function deleteFolder(path: string) {
     if (w.demo) return;
-    if (!window.confirm(`Delete empty folder "${path}"?`)) return;
+    if (!await askConfirmation({
+      title: `Delete the folder "${path}"?`, text: "Only an empty folder can be deleted.", action: "Delete folder", danger: true,
+    })) return;
     const response = await apiFetch(`${w.api}/api/v1/folders/${encodeFolder(path)}`, { method: "DELETE" });
     if (!response.ok) {
       w.toast("Only empty folders can be deleted.", "error");
@@ -449,12 +465,12 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
   async function renameNoteInSidebar(notePath: string, currentTitle: string) {
     if (w.demo) return;
-    const title = window.prompt("New note title:", currentTitle);
-    if (!title?.trim() || title.trim() === currentTitle) return;
+    const title = await askText({ title: "Rename note", label: "Title", value: currentTitle, action: "Rename" });
+    if (!title || title === currentTitle) return;
     const response = await apiFetch(`${w.api}/api/v1/notes/${encodeVaultPath(notePath)}/rename`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: title.trim() }),
+      body: JSON.stringify({ title }),
     });
     if (!response.ok) {
       w.toast("Failed to rename note.", "error");
@@ -470,7 +486,9 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
 
   async function deleteNoteInSidebar(notePath: string, currentTitle: string) {
     if (w.demo) return;
-    if (!window.confirm(`Delete note "${currentTitle}"?`)) return;
+    if (!await askConfirmation({
+      title: `Delete "${currentTitle}"?`, text: `The file ${notePath} leaves your vault. Its place in the graph is recalculated.`, action: "Delete note", danger: true,
+    })) return;
     const response = await apiFetch(`${w.api}/api/v1/notes/${encodeVaultPath(notePath)}`, { method: "DELETE" });
     if (!response.ok) {
       w.toast("Failed to delete note.", "error");
@@ -493,6 +511,9 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
     }
     if (sourceNote) void moveNoteToFolder(sourceNote, targetPath);
   }
+
+  const pendingCount = w.jobs.filter((job) => job.status === "pending").length;
+  const onHome = !w.graphOpen && !w.active && (pathname.endsWith("/brain") || pathname === "/");
 
   function folderIsVisible(path: string) {
     const parts = path.split("/");
@@ -524,53 +545,56 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
       aria-label="Navigation"
       suppressHydrationWarning
     >
-      <div className="flex items-center justify-center px-4 py-4">
-        <button aria-label="Go to Brain" onClick={async () => { await w.closeNote(); w.setGraphOpen(false); onMobileClose?.(); router.push(appPath("/brain") as Route); }}>
-          <Image src={berrylogo} alt="BerryBrain" className="bb-logo-light size-28 rounded-xl transition-opacity hover:opacity-80" priority />
-          <Image src={berrylogoDark} alt="BerryBrain" className="bb-logo-dark size-28 rounded-xl transition-opacity hover:opacity-80" priority />
+      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
+        <button type="button" aria-label="Go to Brain" className="bb-brand" onClick={async () => { await w.closeNote(); w.setGraphOpen(false); onMobileClose?.(); router.push(appPath("/brain") as Route); }}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small vector mark, no optimization to do */}
+          <img src={berryMark.src} alt="" className="size-8" width={32} height={33} />
+          <span className="text-[1.0625rem] font-semibold tracking-tight"><span className="text-[var(--color-brand-text)]">Berry</span>Brain</span>
         </button>
+        <span className="ml-auto rounded-full bg-surface px-2 py-0.5 text-2xs tabular-nums text-muted select-none" title="Version">v{appVersion}</span>
       </div>
-      <div className="pb-1 text-center text-[9px] font-medium text-muted-soft select-none">v{appVersion}</div>
 
-      {workerHeartbeatStale(w.stats) && (
-        <div className="mx-3 mb-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-1.5 text-[10px] font-medium text-foreground">
+      {w.stats && workerHeartbeatStale(w.stats) && (
+        <div className="mx-3 mb-2 rounded-[var(--radius-control)] bg-warning/15 px-3 py-2 text-xs font-medium text-foreground" role="status">
           {t("workerNoHeartbeat")}
         </div>
       )}
 
-      <div className="px-3 pb-2">
-        <button className="bb-action flex w-full items-center gap-2 px-3 py-2 text-sm font-medium" onClick={createNoteFromSidebar}>
-          <svg className="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+      <div className="space-y-0.5 px-3 pb-3">
+        <button type="button" className="bb-action bb-action--primary mb-2 w-full px-3 text-sm font-semibold" onClick={createNoteFromSidebar}>
+          <Plus className="size-4" aria-hidden="true" />
           {t("newNote")}
         </button>
-        <button
-          className="bb-action mt-2 flex w-full items-center gap-2 px-3 py-2 text-sm font-medium"
-          onClick={openGraphFromSidebar}
-        >
-          <Network className="size-4" aria-hidden="true" />
-          <span className="flex-1 text-left">Knowledge graph</span>
+        <button type="button" className="bb-nav-item" aria-current={onHome ? "page" : undefined}
+          onClick={async () => { await w.closeNote(); w.setGraphOpen(false); onMobileClose?.(); router.push(appPath("/brain") as Route); }}>
+          <Home className="size-4" aria-hidden="true" /><span className="flex-1 text-left">Home</span>
         </button>
-        <button
-          aria-label="Open Ask workspace"
-          className="bb-action mt-2 flex w-full items-center gap-2 px-3 py-2 text-sm font-medium"
-          onClick={() => { onMobileClose?.(); router.push(appPath("/ask") as Route); }}
-        >
-          <MessageSquare className="size-4" aria-hidden="true" />
-          <span className="flex-1 text-left">Ask</span>
+        <button type="button" className="bb-nav-item" aria-current={w.graphOpen ? "page" : undefined} onClick={openGraphFromSidebar}>
+          <Network className="size-4" aria-hidden="true" /><span className="flex-1 text-left">Knowledge graph</span>
+        </button>
+        <button type="button" aria-label="Open Ask workspace" className="bb-nav-item" aria-current={pathname.endsWith("/ask") ? "page" : undefined}
+          onClick={() => { onMobileClose?.(); router.push(appPath("/ask") as Route); }}>
+          <MessageSquare className="size-4" aria-hidden="true" /><span className="flex-1 text-left">Ask</span>
+        </button>
+        <button type="button" className="bb-nav-item" aria-current={pathname.endsWith("/activity") ? "page" : undefined}
+          onClick={() => { onMobileClose?.(); router.push(appPath("/activity") as Route); }}>
+          <Activity className="size-4" aria-hidden="true" /><span className="flex-1 text-left">Activity</span>
         </button>
       </div>
+
+      {!isDemo && <AgentDock apiUrl={w.api} onOpenMonitor={() => { onMobileClose?.(); w.setMonitorOpen(true, "live"); }} />}
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
         <div className="mb-3">
           <div className="flex items-center justify-between px-3 py-1">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-soft">{t("vault")}</div>
+            <h2 className="text-xs font-semibold text-muted">{t("vault")}</h2>
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 aria-label="Sort vault"
                 data-testid="vault-sort-toggle"
                 data-sort-mode={vaultSort}
-                className="flex items-center justify-center rounded p-1 text-muted hover:bg-surface hover:text-foreground"
+                className="bb-icon-button !size-7"
                 onClick={cycleVaultSort}
                 title={`Sort vault: ${VAULT_SORT_LABELS[vaultSort]}`}
               >
@@ -582,7 +606,7 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
                   <ArrowUpDown className="size-3.5" aria-hidden="true" />
                 )}
               </button>
-              <button className="rounded px-1.5 text-[11px] text-muted hover:bg-surface hover:text-foreground" onClick={() => createFolder()} title="Create folder">+</button>
+              <button type="button" className="bb-icon-button !size-7" onClick={() => createFolder()} title="Create folder" aria-label="Create folder"><FolderPlus className="size-3.5" aria-hidden="true" /></button>
             </div>
           </div>
           {visibleFolders.filter(folder => folderIsVisible(folder.path)).map(folder => {
@@ -618,12 +642,12 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
                       <span className="truncate" title={folder.path}>{folder.name}</span>
                     </span>
                   </button>
-                  <span className="text-[10px] text-muted-soft" title={`${folder.total_note_count ?? folderNotes.length} total notes`}>
+                  <span className="text-2xs text-muted-soft" title={`${folder.total_note_count ?? folderNotes.length} total notes`}>
                     {folder.note_count ?? folderNotes.length}
                   </span>
-                  <button className="hidden rounded px-1 text-[10px] text-muted-soft hover:text-foreground group-hover:inline" onClick={() => createFolder(folder.path)} title="Create subfolder">+</button>
-                  {!folder.protected && <button className="hidden rounded px-1 text-[10px] text-muted-soft hover:text-foreground group-hover:inline" onClick={() => renameFolder(folder.path, folder.name)}>Rename</button>}
-                  {!folder.protected && <button className="hidden rounded px-1 text-[10px] text-muted-soft hover:text-danger group-hover:inline" onClick={() => deleteFolder(folder.path)}>Delete</button>}
+                  <button className="hidden rounded px-1 text-2xs text-muted-soft hover:text-foreground group-hover:inline" onClick={() => createFolder(folder.path)} title="Create subfolder">+</button>
+                  {!folder.protected && <button className="hidden rounded px-1 text-2xs text-muted-soft hover:text-foreground group-hover:inline" onClick={() => renameFolder(folder.path, folder.name)}>Rename</button>}
+                  {!folder.protected && <button className="hidden rounded px-1 text-2xs text-muted-soft hover:text-danger group-hover:inline" onClick={() => deleteFolder(folder.path)}>Delete</button>}
                 </div>
                 {isOpen && (
                   <div style={{ marginLeft: `${22 + depth * 14}px` }}>
@@ -649,66 +673,71 @@ export function WorkspaceSidebar({ mobileOpen = false, onMobileClose }: Workspac
                           }}
                           onClick={() => openNoteFromSidebar(n.path)}
                         >
-                          <span className="grid size-5 shrink-0 place-items-center rounded text-[10px] font-medium bg-surface text-muted">{n.title[0]?.toUpperCase()}</span>
-                          <span className="truncate">{n.title}</span>
+                          <span className="grid size-5 shrink-0 place-items-center rounded text-2xs font-medium bg-surface text-muted">{n.title[0]?.toUpperCase()}</span>
+                          <span className="min-w-0 flex-1 truncate">{n.title}</span>
+                          {busyNotes.get(n.path) && (
+                            <span className="bb-note-agent" title={`${busyNotes.get(n.path)!.name}: ${jobLabel(busyNotes.get(n.path)!.type).toLowerCase()}`}>
+                              <AgentSprite agent={busyNotes.get(n.path)!.agent} state="working" compact />
+                            </span>
+                          )}
                         </button>
                         <button
-                          className="hidden rounded px-1 text-[10px] text-muted-soft hover:bg-surface hover:text-foreground group-hover/note:inline"
+                          className="hidden rounded px-1 text-2xs text-muted-soft hover:bg-surface hover:text-foreground group-hover/note:inline"
                           onClick={() => renameNoteInSidebar(n.path, n.title)}
                         >
                           Rename
                         </button>
                         <button
-                          className="hidden rounded px-1 text-[10px] text-muted-soft hover:bg-surface hover:text-danger group-hover/note:inline"
+                          className="hidden rounded px-1 text-2xs text-muted-soft hover:bg-surface hover:text-danger group-hover/note:inline"
                           onClick={() => deleteNoteInSidebar(n.path, n.title)}
                         >
                           Delete
                         </button>
                       </div>
                     ))}
-                    {folderNotes.length === 0 && <div className="px-2 py-1.5 text-[11px] text-muted-soft">Empty folder</div>}
+                    {folderNotes.length === 0 && <div className="px-2 py-1.5 text-2xs text-muted-soft">Empty folder</div>}
                   </div>
                 )}
               </div>
             );
           })}
-          {visibleFolders.length === 0 && (
+          {visibleFolders.length === 0 && !w.notesLoaded && !w.demo && (
+            <div className="space-y-2 px-3 py-1" aria-busy="true" aria-label="Loading notes">
+              {[72, 56, 64, 48].map((width) => <div key={width} className="bb-skeleton h-6" style={{ width: `${width}%` }} />)}
+            </div>
+          )}
+          {visibleFolders.length === 0 && (w.notesLoaded || w.demo) && (
             <div className="mx-2 rounded-lg border border-border/50 bg-surface/60 px-3 py-3 text-xs">
               <div className="font-medium text-foreground/80">No notes yet</div>
               <p className="mt-1 leading-5 text-muted-soft">Create a note or scan your vault to start building the graph.</p>
               <div className="mt-3 flex gap-2">
-                <button className="bb-action px-2 py-1 text-[11px]" onClick={createNoteFromSidebar}>New note</button>
-                <button className="bb-action px-2 py-1 text-[11px]" onClick={() => { onMobileClose?.(); w.scanVault(); }}>Scan</button>
+                <button className="bb-action px-2 py-1 text-2xs" onClick={createNoteFromSidebar}>New note</button>
+                <button className="bb-action px-2 py-1 text-2xs" onClick={() => { onMobileClose?.(); w.scanVault(); }}>Scan</button>
               </div>
             </div>
           )}
         </div>
       </nav>
 
-      <div className="border-t border-border/50 px-3 py-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[10px] text-muted">
-          <span className={`inline-block size-1.5 rounded-full ${w.jobs.filter(j => j.status === "pending").length ? "bg-warning" : "bg-success"}`} />
-          {w.jobs.filter(j => j.status === "pending").length ? `${w.jobs.filter(j => j.status === "pending").length} ${t("pending")}` : t("saved")}
-        </div>
-          <div className="flex items-center gap-1">
-          {isDemo ? (
-            <span className="text-[9px] text-muted-soft select-none px-1">Demo</span>
-          ) : (
-            <AccountMenu />
-          )}
-          <button className="rounded-lg p-1 text-muted hover:bg-surface" onClick={() => { onMobileClose?.(); w.setGuideOpen(true); }} aria-label="Guide" title="Guide">
-            <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.25 9a3.75 3.75 0 117.05 1.79c-.89.52-1.55 1.16-1.55 2.21m-1.5 3.75h.01M12 21a9 9 0 100-18 9 9 0 000 18z" /></svg>
+      <div className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
+        <button type="button" className="flex min-w-0 items-center gap-2 rounded-[var(--radius-control)] px-1.5 py-1 text-xs text-muted hover:bg-surface hover:text-foreground"
+          onClick={() => { onMobileClose?.(); w.setMonitorOpen(true, pendingCount ? "jobs" : "live"); }} title="Open Monitor">
+          <span className="bb-dot" style={{ color: pendingCount ? "var(--color-warning)" : "var(--color-success)" }} aria-hidden="true" />
+          <span className="truncate">{pendingCount ? `${pendingCount} ${t("pending")}` : t("saved")}</span>
+        </button>
+        <div className="flex items-center gap-0.5">
+          {isDemo ? <span className="select-none px-1 text-2xs text-muted-soft">Demo</span> : <AccountMenu />}
+          <button type="button" className="bb-icon-button" onClick={() => { onMobileClose?.(); w.setGuideOpen(true); }} aria-label="Guide" title="Guide">
+            <CircleHelp className="size-4" aria-hidden="true" />
           </button>
-          <button className={`relative rounded-lg p-1 text-muted hover:bg-surface ${attentionCount ? "text-accent" : ""}`} onClick={() => { onMobileClose?.(); w.setNotificationsOpen(true); }} aria-label="Notifications" title={`${attentionCount} unread notifications`}>
-            <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 10-12 0v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0a3 3 0 01-6 0" /></svg>
+          <button type="button" className={`bb-icon-button relative ${attentionCount ? "!text-accent-ink" : ""}`} onClick={() => { onMobileClose?.(); w.setNotificationsOpen(true); }} aria-label="Notifications" title={`${attentionCount} unread notifications`}>
+            <Bell className="size-4" aria-hidden="true" />
             {attentionCount > 0 && (
-              <span className="absolute -right-1 -top-1 grid min-w-3.5 place-items-center rounded-full bg-white px-1 text-[8px] font-semibold text-[#CC4168]">
-                {attentionCount}
-              </span>
+              <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[0.625rem] font-semibold leading-none text-white">{attentionCount > 99 ? "99+" : attentionCount}</span>
             )}
           </button>
-          <button className="rounded-lg p-1 text-muted hover:bg-surface" onClick={() => { onMobileClose?.(); w.setSettingsOpen(true); }} aria-label="Settings">
-            <svg className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+          <button type="button" className="bb-icon-button" onClick={() => { onMobileClose?.(); w.setSettingsOpen(true); }} aria-label="Settings" title="Settings">
+            <Settings className="size-4" aria-hidden="true" />
           </button>
         </div>
       </div>

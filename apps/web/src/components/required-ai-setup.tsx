@@ -561,7 +561,7 @@ export function RequiredAiSetup({ demo = false }: { demo?: boolean }) {
         <header className="border-b border-border px-5 py-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase text-accent">AI setup</p>
+              <p className="text-xs font-semibold text-accent">AI setup</p>
               <h2 id="ai-setup-title" className="mt-1 text-xl font-semibold">
                 {STEPS[step]}
               </h2>

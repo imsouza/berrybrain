@@ -341,6 +341,33 @@ def ensure_sqlite_columns(bind=None) -> None:
                 )
             )
 
+    # Columns that every page filters by. SQLite does not index foreign keys by itself, so
+    # without these a note's connections, and each note deletion, read the whole table.
+    for table, column in (
+        ("connections", "source_note_id"),
+        ("connections", "target_note_id"),
+        ("notifications", "read_at"),
+        ("insights", "status"),
+    ):
+        if table in inspector.get_table_names():
+            with database_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        f"CREATE INDEX IF NOT EXISTS ix_{table}_{column} "
+                        f"ON {table}({column})"
+                    )
+                )
+
+    if "model_invocations" in inspector.get_table_names():
+        with database_engine.begin() as connection:
+            # The usage report reads a few days of a table that keeps every call.
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_model_invocations_started_at "
+                    "ON model_invocations(started_at)"
+                )
+            )
+
     if "automation_logs" in inspector.get_table_names():
         existing_logs = {
             column["name"] for column in inspector.get_columns("automation_logs")

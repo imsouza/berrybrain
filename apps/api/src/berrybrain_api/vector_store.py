@@ -358,13 +358,13 @@ def _stable_attachment_chunk_id(attachment_id: int, index: int) -> str:
 
 def _stable_chunk_id(note_id: int, chunk_index: int) -> int:
     raw = f"note:{note_id}:chunk:{chunk_index}".encode()
-    return int(hashlib.sha1(raw).hexdigest()[:15], 16)
+    return int(hashlib.sha1(raw, usedforsecurity=False).hexdigest()[:15], 16)
 
 
 def _hash_embedding(text: str, dimensions: int = VECTOR_DIMENSIONS) -> list[float]:
     vector = [0.0] * dimensions
     for token in _tokens(text):
-        digest = hashlib.sha1(token.encode("utf-8")).digest()
+        digest = hashlib.sha1(token.encode("utf-8"), usedforsecurity=False).digest()
         index = int.from_bytes(digest[:2], "big") % dimensions
         sign = 1.0 if digest[2] % 2 == 0 else -1.0
         vector[index] += sign
@@ -382,7 +382,8 @@ def _collection_name(cognitive: dict[str, str], prefix: str, dimension: int) -> 
     model = cognitive.get("kb_embedding_model", "hash")
     chunk_size = cognitive.get("kb_chunk_size", "900")
     fingerprint = hashlib.sha1(
-        f"{provider}:{model}:{chunk_size}:{dimension}:{cognitive.get('kb_chunk_overlap', '120')}:passage-v2".encode()
+        f"{provider}:{model}:{chunk_size}:{dimension}:{cognitive.get('kb_chunk_overlap', '120')}:passage-v2".encode(),
+        usedforsecurity=False,
     ).hexdigest()[:8]
     return f"berrybrain_{fingerprint}"
 

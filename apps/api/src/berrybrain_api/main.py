@@ -27,6 +27,7 @@ from berrybrain_api.home_summary import build_home_summary
 from berrybrain_api.jobs import serialize_datetime
 from berrybrain_api.models import JobRecord, NoteRecord
 from berrybrain_api.performance_metrics import begin_request, record_request
+from berrybrain_api.query_embedding_cache import cached_query_embedding
 from berrybrain_api.request_limits import RequestSizeLimitMiddleware
 from berrybrain_api.routers import (
     ai_configuration,
@@ -378,7 +379,9 @@ def search(q: str = Query(min_length=1, max_length=4000), limit: SearchLimit = 1
         with suppress(Exception):
             config = get_ai_config(session)
             embedding_model = config.get("embedding_model") or ""
-            query_vector = generate_query_embedding(config, q, session=session)
+            query_vector = cached_query_embedding(
+                config, q, lambda: generate_query_embedding(config, q, session=session)
+            )
         return {
             "results": hybrid_search(
                 session, q, limit, query_vector, embedding_model=embedding_model

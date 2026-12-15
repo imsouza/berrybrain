@@ -2,7 +2,68 @@
 
 All notable BerryBrain changes are documented here.
 
-## Unreleased
+## 1.6.0 - 2026-12-15
+
+- Rebuild the landing page as seven screens that tell one story, from the first
+  note to the answer with its sources. Each screen fills the window and has one
+  idea. Dots show the position, and the page moves by itself until the reader
+  scrolls, touches or types; a button starts or stops it. With reduced motion,
+  nothing moves. The animations use the Motion library, and the Inter font of
+  the brand is now part of the page.
+- Show the berry of the logo, translucent, behind the public pages.
+- Open the right page after the login. With a base path such as `/berrybrain`,
+  the path was added twice and the result was "This page could not be found".
+- Read the AI usage report with an index by date. On a hard disk with many
+  recorded calls, the first report took more than 30 seconds.
+- Give every page and dialog one design: the Inter typeface everywhere, larger
+  text in sentence case, one main action on each screen, and the same buttons,
+  fields, dialogs, skeletons, empty states and toasts.
+- Add a performance mode in Settings for slower computers: Automatic, Always on
+  or Off, for each device. It stops movement, blur and the continuous graph,
+  draws still agents and reads the server less often.
+- Give each agent a personality: the same berries, now with their own clothes,
+  tools, gestures and movements. The agents also work in the sidebar, the vault
+  tree, the editor, the graph, Ask, Activity and the empty states.
+- Open the details of an agent with a click: what it does now and at which step,
+  its queue, its last results, its failures and its models.
+- Show the runs of all agents in parallel in the Monitor, drawn as a commit
+  graph. A line follows a note from one agent to the next.
+- Separate local and cloud models in AI usage, also in tokens, with bars
+  stacked by day, and totals by task and by model.
+- Rebuild Ask around one question field, a few suggestions that change, the
+  conversation, and the sources beside the answer. The technical details stay
+  closed until they are asked for.
+- Find notes by title at once in the search (Ctrl+K); the text of the notes is
+  searched after three letters.
+- Ask "are you sure?" and "which name?" in dialogs of BerryBrain, not of the
+  browser.
+- Rebuild sign in, first setup and the account: Enter sends the form, the
+  password can be shown, errors are marked in the form, and the account
+  settings open in a dialog from the menu of the sidebar.
+- Show a page with a berry when a page is missing or fails.
+- Show the times of Activity and the Monitor in the time zone of the computer.
+  Times of the server were shown as local times.
+- Show the last overview of Home at once after a reload, and open the graph
+  without moving it twice.
+- Show a larger logo in the header of the public pages.
+- Let agents without work and the berry of Home greet and then rest within five
+  seconds; agents that work or wait keep moving. On a small computer, the idle
+  Home kept the browser busy half of the time, and Settings opened 100 ms later
+  than in 1.5.3.
+- Send security headers with every page: no other site can show BerryBrain in
+  a frame (clickjacking), files keep their type, and only the microphone may be
+  used. The containers of BerryBrain cannot gain privileges.
+- Refuse a DOCX whose text unpacks to more than 64 MB. A small file could
+  unpack to gigabytes and stop the server.
+- Index the connections of each note, unread notifications and the status of
+  insights. Opening a note or deleting one read the whole table.
+- Keep the vector of a repeated search for 15 minutes, so the embedding model
+  is not called again for the same words.
+- Log a failed web research source instead of hiding the failure.
+- Remove the password recovery screens of the login page, which no link
+  opened: the owner password is reset on the server. The Login page, the README
+  and the documentation now say so.
+- Remove code that nothing used, in the interface and in the API.
 
 ## 1.5.3 - 2026-12-14
 

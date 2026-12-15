@@ -10,7 +10,7 @@ There is no central BerryBrain account, SaaS tenant, billing gate, demo mode, or
 
 ---
 
-![Version](https://img.shields.io/badge/version-1.5.3-blue)
+![Version](https://img.shields.io/badge/version-1.6.0-blue)
 ![Python](https://img.shields.io/badge/python-3.12+-3670A0?logo=python)
 ![Next.js](https://img.shields.io/badge/next.js-15-black?logo=next.js)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.140-009688?logo=fastapi)
@@ -97,6 +97,15 @@ The system is designed around one rule:
 
 ---
 
+## What's New in 1.6.0
+
+- **A new interface**: every page and dialog redrawn with one design, one main action per screen, and a **performance mode** in Settings for slower computers.
+- **Agents with a personality**: each berry has its own clothes, tools and movements, works across the interface, and opens a detail view with its queue, results, failures and models.
+- **Live view in Monitor**: the runs of all agents in parallel, drawn as a commit graph.
+- **AI usage, local and cloud**: calls and tokens split between this computer and the cloud, stacked by day.
+- **A new Ask** with one question field, changing suggestions and the sources beside the answer, and a **new landing page** in seven screens.
+- **Safer server**: security headers on every page, a size limit for DOCX text, containers without privilege escalation, and new database indexes.
+
 ## What's New in 1.5.3
 
 - **Real AI cost**: tokens reported by the provider for every call, per day, task and model, with the prices that you enter.
@@ -116,7 +125,7 @@ The system is designed around one rule:
 - **Interactive Preview Tasks, Bounded Profile Context & Operational Filters**: toggle Markdown task checkboxes (`- [ ]` / `- [x]`) directly from Preview or Split Mode with unsaved-draft conflict protection, configure optional bounded study/language preferences in Settings, and filter Notifications and Activity by category, severity, and vault.
 - **External Architecture Integration Kit**: comprehensive developer guide ([`docs/integrating-berrybrain-architecture.md`](docs/integrating-berrybrain-architecture.md)) and zero-dependency reference clients in Python ([`examples/berrybrain_client.py`](examples/berrybrain_client.py)) and Node.js / ESM ([`examples/berrybrain_client.mjs`](examples/berrybrain_client.mjs)).
 
-See the [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
+See the [release 1.6.0 notes](docs/releases/v1.6.0.md), [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ---
 
@@ -1362,9 +1371,10 @@ and cognitive processing require connectivity to the self-hosted server.
 
 ### Forgot password
 
-Use **Forgot password** on Login when SMTP is configured. Without SMTP, reset the local owner
-password using the non-interactive host command documented above. This replaces the password
-hash, clears lockout state, and disables 2FA unless `--enable-2fa` is passed.
+The owner password is reset on the host, never by email: the API refuses a self-service reset
+for the owner account, so a stolen mailbox cannot take over the instance. Use the
+non-interactive host command documented above. It replaces the password hash, clears lockout
+state, and disables 2FA unless `--enable-2fa` is passed. The Login page links to these steps.
 
 ### Remove only the owner account
 

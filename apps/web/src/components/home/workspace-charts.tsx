@@ -1,6 +1,6 @@
 "use client";
 
-import { UsageColumns } from "@/components/ai-usage";
+import { SplitBar, UsageColumns } from "@/components/ai-usage";
 import { compactNumber, formatCost, tokensOf, useAIUsage } from "@/lib/ai-usage";
 
 type Snapshot = {
@@ -61,7 +61,7 @@ export function WorkspaceCharts({ stats, apiUrl, onOpenUsage }: { stats: Snapsho
           ? outcomes.map(({ label, count, color }) => <div key={label} style={{ flexGrow: count, flexBasis: 3, backgroundColor: color }} title={`${label}: ${number(count)}`} />)
           : <div className="flex-1 bg-border" />}
       </div>
-      <dl className="mt-3 space-y-1.5 text-[11px]">
+      <dl className="mt-3 space-y-1.5 text-2xs">
         {outcomes.map(({ label, count, color }) => <div key={label} className="flex min-w-0 items-center justify-between gap-2">
           <dt className="flex min-w-0 items-center gap-1.5 text-muted"><span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} /><span className="truncate">{label}</span></dt><dd className="tabular-nums">{number(count)}</dd>
         </div>)}
@@ -85,8 +85,9 @@ function UsageFigure({ apiUrl, onOpenUsage }: { apiUrl: string; onOpenUsage: () 
             <span><strong className={`font-semibold tabular-nums text-foreground ${usage.total.measuredCalls ? "" : "text-xl"}`}>{number(usage.total.calls)}</strong> calls</span>
             {usage.total.measuredCalls > 0 && <span className="tabular-nums">Cost: {formatCost(usage.total)}</span>}
           </p>
+          {usage.total.measuredCalls > 0 && <div className="mb-3"><SplitBar bucket={usage.total} /></div>}
           {usage.total.measuredCalls > 0
-            ? <div className="mt-auto"><UsageColumns usage={usage} className="h-16" /></div>
+            ? <div className="mt-auto"><UsageColumns usage={usage} className="h-16" compact /></div>
             : <p className="my-auto text-xs leading-5 text-muted">These calls ran before BerryBrain counted tokens. New calls show tokens and cost here.</p>}
         </>
       ) : (

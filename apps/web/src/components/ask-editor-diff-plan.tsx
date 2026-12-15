@@ -269,7 +269,7 @@ export function AskEditorDiffPlan({
         />
       </label>
 
-      <p className="mb-1 mt-3 text-[11px] text-muted">Diff preview against current editor draft</p>
+      <p className="mb-1 mt-3 text-2xs text-muted">Diff preview against current editor draft</p>
       <pre
         aria-label="Editor diff preview"
         className="max-h-56 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-surface p-3 font-mono text-xs"

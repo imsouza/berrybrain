@@ -125,6 +125,23 @@ class UsageReportTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report["total"]["costComplete"])
         self.assertEqual(len(report["daily"]), 1)
 
+    def test_local_and_cloud_tokens_are_kept_apart(self):
+        self.call(input_tokens=900, output_tokens=100)
+        self.call(
+            "qwen3:4b",
+            remote=False,
+            provider="ollama",
+            input_tokens=300,
+            output_tokens=20,
+        )
+        self.call("qwen3:4b", remote=False, provider="ollama", status="failed")
+        report = usage_report(self.session)
+        for bucket in (report["total"], report["daily"][0], report["tasks"][0]):
+            self.assertEqual((bucket["cloudCalls"], bucket["cloudTokens"]), (1, 1000))
+            self.assertEqual((bucket["localCalls"], bucket["localTokens"]), (2, 320))
+        local = next(model for model in report["models"] if model["name"] == "qwen3:4b")
+        self.assertEqual((local["localTokens"], local["cloudTokens"]), (320, 0))
+
     def test_invalid_prices_are_refused(self):
         for price in (
             {"input": -1},
@@ -160,18 +177,27 @@ class UsageReportTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["total"]["calls"], 1)
         self.assertEqual(report["models"][0]["inputTokens"], 44)
 
-    def test_an_old_database_receives_the_columns(self):
+    def test_an_old_database_receives_the_columns_and_the_index(self):
         with self.engine.begin() as connection:
             for column in ("input_tokens", "output_tokens"):
                 connection.execute(
                     text(f"ALTER TABLE model_invocations DROP COLUMN {column}")
                 )
+            connection.execute(text("DROP INDEX ix_model_invocations_started_at"))
         ensure_sqlite_columns(self.engine)
         columns = {
             column["name"]
             for column in inspect(self.engine).get_columns("model_invocations")
         }
         self.assertLessEqual({"input_tokens", "output_tokens"}, columns)
+        with self.engine.connect() as connection:
+            plan = connection.execute(
+                text(
+                    "EXPLAIN QUERY PLAN SELECT count(*) FROM model_invocations "
+                    "WHERE started_at >= '2026-01-01'"
+                )
+            ).all()
+        self.assertIn("ix_model_invocations_started_at", str(plan))
 
 
 if __name__ == "__main__":

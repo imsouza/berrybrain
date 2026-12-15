@@ -30,6 +30,9 @@ from berrybrain_api.second_brain import (
     _upsert_note_node,
 )
 
+# The text part of a DOCX, once unpacked. Real documents stay far below it.
+MAX_DOCX_XML_BYTES = 64 * 1024 * 1024
+
 TEXT_SUFFIXES = {
     ".txt",
     ".md",
@@ -697,10 +700,23 @@ def _extract_pdf_text(path: Path) -> tuple[str, str, str, dict[str, object]]:
 
 def _extract_docx_text(path: Path) -> tuple[str, str, str, dict[str, object]]:
     try:
-        with zipfile.ZipFile(path) as archive:
-            xml = archive.read("word/document.xml")
+        with (
+            zipfile.ZipFile(path) as archive,
+            archive.open("word/document.xml") as member,
+        ):
+            # A small DOCX can unpack to gigabytes (a zip bomb). Read one byte more than the
+            # limit, so a larger document is refused without holding all of it in memory.
+            xml = member.read(MAX_DOCX_XML_BYTES + 1)
     except Exception as exc:
         return "", "failed", f"DOCX extraction failed: {exc}", {}
+    if len(xml) > MAX_DOCX_XML_BYTES:
+        limit_mb = MAX_DOCX_XML_BYTES // (1024 * 1024)
+        return (
+            "",
+            "failed",
+            f"DOCX text is larger than {limit_mb} MB and was not extracted.",
+            {},
+        )
     try:
         root = ElementTree.fromstring(xml)
         texts = [node.text or "" for node in root.iter() if node.tag.endswith("}t")]

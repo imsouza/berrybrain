@@ -42,7 +42,12 @@ import {
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  CornerDownRight,
+  MessagesSquare,
 } from "lucide-react";
+import { AgentsAtWork } from "./agents/agents-at-work";
+import { AgentSprite } from "@/components/agents/agent-sprite";
+import { movementIsOff } from "@/lib/performance-mode";
 
 const loadAskMarkdown = () => import("./ask-markdown").then((module) => module.AskMarkdown);
 const AskMarkdown = dynamic(loadAskMarkdown, {
@@ -119,7 +124,7 @@ function edgeColor(type: string): string {
 
 function GraphFilter({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: Array<readonly [string, string]> }) {
   return (
-    <label className="grid gap-1 text-[11px] font-medium text-muted">
+    <label className="grid gap-1 text-2xs font-medium text-muted">
       {label}
       <select className="bb-field h-9 text-xs" value={value} onChange={(event) => onChange(event.target.value)}>
         {options.map(([optionValue, optionLabel]) => <option key={optionValue} value={optionValue}>{optionLabel}</option>)}
@@ -132,7 +137,7 @@ function ToolbarAction({ icon, title, description, onClick, disabled = false }: 
   return (
     <button type="button" role="menuitem" className="flex w-full gap-3 rounded-md px-3 py-2 text-left hover:bg-surface disabled:cursor-not-allowed disabled:opacity-45" onClick={onClick} disabled={disabled}>
       <span className="mt-0.5 text-accent">{icon}</span>
-      <span><span className="block text-xs font-semibold text-foreground">{title}</span><span className="mt-0.5 block text-[11px] leading-4 text-muted">{description}</span></span>
+      <span><span className="block text-xs font-semibold text-foreground">{title}</span><span className="mt-0.5 block text-2xs leading-4 text-muted">{description}</span></span>
     </button>
   );
 }
@@ -269,9 +274,59 @@ function formatInferenceEvidence(
   return formatEvidenceLabel(item);
 }
 
+/** Four suggestions that ask different things: the same template twice says nothing new. */
+function variedSuggestions(questions: AskSuggestion[], count: number): AskSuggestion[] {
+  const shape = (prompt: string) => prompt.toLowerCase().replace(/["“”'][^"“”']*["“”']/g, "").split(/\s+/).slice(0, 4).join(" ");
+  const chosen: AskSuggestion[] = [];
+  const shapes = new Set<string>();
+  const topics = new Set<string>();
+  for (const pass of [0, 1, 2]) {
+    for (const item of questions) {
+      if (chosen.length >= count || chosen.includes(item)) continue;
+      if (pass < 2 && shapes.has(shape(item.prompt))) continue;
+      if (pass < 1 && topics.has(item.topic)) continue;
+      chosen.push(item);
+      shapes.add(shape(item.prompt));
+      topics.add(item.topic);
+    }
+  }
+  return chosen;
+}
+
+function BerryAvatar() {
+  return <span className="bb-berry-avatar" aria-hidden="true" />;
+}
+
+const THINKING_STEPS = ["Reading your graph", "Choosing the evidence", "Writing the answer"];
+
+/** While the model writes: the researcher at work, and what it does. */
+function AskThinking() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (movementIsOff()) return;
+    const timer = window.setInterval(() => setStep((value) => Math.min(THINKING_STEPS.length - 1, value + 1)), 2_600);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div className="bb-ask-thinking" role="status" aria-live="polite">
+      <AgentSprite agent="researcher" state="working" />
+      <div>
+        <p className="text-sm font-semibold text-foreground">Grounding answer in your graph...</p>
+        <ol className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+          {THINKING_STEPS.map((label, index) => (
+            <li key={label} className={`flex items-center gap-1.5 ${index === step ? "font-medium text-foreground" : index < step ? "" : "opacity-50"}`}>
+              <span className={`bb-dot ${index === step ? "bb-dot--live" : ""}`} style={{ color: index <= step ? "var(--color-success)" : undefined }} aria-hidden="true" />{label}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
 function AskReferenceList({ references }: { references?: AskReference[] }) {
   if (!references?.length) return null;
-  return <div className="mt-4 flex flex-wrap gap-2" aria-label="Verified BerryBrain references">
+  return <div className="bb-ask-refs mt-4 flex flex-wrap gap-2" aria-label="Verified BerryBrain references">
     {references.map((reference) => {
       const href = askReferenceHref(reference);
       if (!href) return null;
@@ -330,7 +385,7 @@ function GraphListView({
     <div className="h-full overflow-y-auto bg-background px-4 py-4" aria-label="Knowledge graph list view">
       <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="graph-list-nodes">
-          <h2 id="graph-list-nodes" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Nodes</h2>
+          <h2 id="graph-list-nodes" className="mb-2 text-xs font-semibold text-muted">Nodes</h2>
           <div className="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60 bg-panel" role="list">
             {nodes.map((node) => {
               const recordId = graphNodeRecordId(node);
@@ -349,7 +404,7 @@ function GraphListView({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-foreground">{node.label}</span>
-                  <span className="block text-[10px] uppercase text-muted">{node.type} · {node.status || "suggested"}</span>
+                  <span className="block text-2xs text-muted">{node.type} · {node.status || "suggested"}</span>
                 </span>
                 <span className="text-xs tabular-nums text-muted" aria-label={`${degree.get(node.id) || 0} connections`}>
                   {degree.get(node.id) || 0}
@@ -360,7 +415,7 @@ function GraphListView({
           </div>
         </section>
         <section aria-labelledby="graph-list-connections">
-          <h2 id="graph-list-connections" className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Connections</h2>
+          <h2 id="graph-list-connections" className="mb-2 text-xs font-semibold text-muted">Connections</h2>
           <div className="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60 bg-panel" role="list">
             {data.edges.map((edge, index) => {
               const source = nodeById.get(edge.source);
@@ -378,7 +433,7 @@ function GraphListView({
                   }}
                 >
                   <span className="block text-sm text-foreground">{source?.label || edge.source} → {target?.label || edge.target}</span>
-                  <span className="block text-[10px] uppercase text-muted">{edge.type} · {edge.status || "suggested"} · {typeof edge.confidence === "number" ? `${Math.round(edge.confidence * 100)}%` : "Not evaluated"}</span>
+                  <span className="block text-2xs text-muted">{edge.type} · {edge.status || "suggested"} · {typeof edge.confidence === "number" ? `${Math.round(edge.confidence * 100)}%` : "Not evaluated"}</span>
                   {edge.reason && <span className="mt-1 block text-xs text-muted">{edge.reason}</span>}
                 </Link>
               );
@@ -435,6 +490,8 @@ export function GraphScreen({
     return localStorage.getItem("bb_graph_view_mode") === "list" ? "list" : "visual";
   });
   const [query, setQuery] = useState("");
+  // The question being answered: shown in the conversation while the box is free again.
+  const [pendingQuestion, setPendingQuestion] = useState("");
   const askInputRef = useRef<HTMLInputElement>(null);
   const flowStartingRef = useRef(false);
   const flowExitingRef = useRef(false);
@@ -623,6 +680,7 @@ export function GraphScreen({
       active?: boolean;
     }>;
     graphVersion?: number;
+    edgesPending?: boolean;
   } | null;
 
   useEffect(() => {
@@ -761,6 +819,7 @@ export function GraphScreen({
       edges,
       palette: graphData.palette,
       graphVersion: graphData.graphVersion,
+      edgesPending: Boolean(graphData.edgesPending),
     };
   }, [graphData, filterType, filterStatus, filterProvider, filterConfidence, layoutMode, resolvedFocusedNode, showCognitiveNodes, showInsightNodes]);
 
@@ -1169,70 +1228,70 @@ export function GraphScreen({
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      <div className={`bb-graph-toolbar relative z-40 shrink-0 border-b border-border bg-panel px-3 py-2 text-xs lg:px-4 ${askOnly ? "is-ask-only" : ""}`}>
+      <div className={`bb-graph-toolbar relative z-40 shrink-0 border-b border-border bg-panel px-3 py-2.5 text-xs lg:px-4 ${askOnly ? "is-ask-only" : ""}`} style={askOnly && editorTarget ? { display: "none" } : undefined}>
         <div className="bb-graph-toolbar__left">
           {!askOnly && <button className="bb-icon-button" onClick={onClose} aria-label="Back" title="Back">
             <ArrowLeft className="size-4" />
           </button>}
-          {!askOnly && <div className="mr-2 min-w-0">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground"><Network className="size-4 text-accent" />{t("graphTitle")}</h2>
+          {!askOnly && <div className="mr-1 min-w-0">
+            <h2 className="text-[0.9375rem] font-semibold leading-5 text-foreground">{t("graphTitle")}</h2>
             {graphData && (
-              <div className="text-[10px] text-muted-soft">
-                {graphData.nodes.length} {t("nodes")} · {graphData.edges.length} {t("edges")} · {graphData.stats?.orphan_count ?? 0} {t("orphans")}
+              <div className="text-xs tabular-nums text-muted">
+                {graphData.nodes.length.toLocaleString()} {t("nodes").toLowerCase()} · {graphData.edges.length.toLocaleString()} {t("edges").toLowerCase()}{(graphData.stats?.orphan_count ?? 0) > 0 ? ` · ${graphData.stats?.orphan_count} ${t("orphans").toLowerCase()}` : ""}
               </div>
             )}
           </div>}
           {askOnly && <div className="flex flex-nowrap items-center gap-2">
-            <button className="bb-action inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px]" onClick={onOpenHome || onClose}><Home className="size-3.5 shrink-0" /><span>Home</span></button>
-            <button className="bb-action inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-[11px]" onClick={onOpenGraph || (() => router.push(appPath("/brain?graph=open") as Route))}><Network className="size-3.5 shrink-0" /><span>Graph</span></button>
+            <button className="bb-action inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-2xs" onClick={onOpenHome || onClose}><Home className="size-3.5 shrink-0" /><span>Home</span></button>
+            <button className="bb-action inline-flex h-8 items-center gap-1.5 whitespace-nowrap px-2.5 text-2xs" onClick={onOpenGraph || (() => router.push(appPath("/brain?graph=open") as Route))}><Network className="size-3.5 shrink-0" /><span>Graph</span></button>
           </div>}
         </div>
         {!askOnly && <form
-          className={`bb-graph-toolbar__ask relative z-50 flex min-w-0 items-center gap-2 rounded-lg border p-1.5 ${
-            flowActive ? "border-violet-500/60 bg-violet-500/10" : "border-accent/30 bg-surface/80"
-          }`}
+          className={`bb-graph-toolbar__ask bb-ask-bar relative z-50 !min-h-11 !rounded-[14px] !py-1 !pl-3 !pr-1 !shadow-none ${flowActive ? "is-flow" : ""}`}
+          aria-label="Ask your knowledge graph"
           onSubmit={(e) => {
             e.preventDefault();
             runInference();
           }}
         >
-          <span className={`shrink-0 px-1 text-[10px] font-semibold uppercase tracking-wide ${flowActive ? "text-violet-600" : "text-accent"}`}>
-            {flowActive ? "Flow" : "Ask"}
-          </span>
+          {flowActive
+            ? <span className="bb-chip shrink-0 !min-h-6 !px-2 !text-xs">Flow</span>
+            : <Sparkles className="size-4 shrink-0 text-accent" aria-hidden="true" />}
           <input
             ref={askInputRef}
             type="text"
-            className="h-9 min-w-0 flex-1 rounded-md border border-border/50 bg-panel px-3 text-sm outline-none placeholder:text-muted-soft focus:border-accent"
-            placeholder="Ask your graph about a note, concept, connection, job, or missing context..."
+            aria-label="Question"
+            className="h-9 w-0 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-soft focus-visible:outline-none"
+            placeholder="Ask your graph about a note, concept, or connection…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <VoicePromptButton value={query} onChange={setQuery} className="h-9 w-9" />
           {!askOnly && <button
             type="button"
-            className="bb-action grid h-9 w-9 shrink-0 place-items-center text-base"
+            className="bb-icon-button !size-9"
             aria-label="Open Ask workspace"
             title="Open Ask workspace"
             onClick={() => router.push(appPath(`/ask${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ""}`) as Route)}
-          ><MessageSquareText className="size-4" /></button>}
+          ><MessageSquareText className="size-4" aria-hidden="true" /></button>}
           <button
             type="submit"
-            className="bb-action h-9 min-w-16 shrink-0 px-3 text-xs font-semibold"
+            className="bb-action bb-action--primary h-9 min-w-16 shrink-0 px-4 text-sm font-semibold"
             disabled={inferLoading || !query.trim()}
           >
-            {inferLoading ? "..." : t("ask")}
+            {inferLoading ? "Thinking" : t("ask")}
           </button>
           {flowActive && inferLoading && (
-            <button type="button" className="bb-action h-9 px-2 text-[10px]" onClick={cancelFlowRequest}>
+            <button type="button" className="bb-action bb-action--quiet h-9 px-3 text-sm" onClick={cancelFlowRequest}>
               Cancel
             </button>
           )}
         </form>}
         {!askOnly && (
           <div className="bb-graph-toolbar__right">
-            <div className="bb-segmented" aria-label="Graph view">
-              <button className={viewMode === "visual" ? "is-active" : ""} onClick={() => { setViewMode("visual"); localStorage.setItem("bb_graph_view_mode", "visual"); }} aria-label="Visual graph" title="Visual graph"><Network className="size-3.5" /></button>
-              <button className={viewMode === "list" ? "is-active" : ""} onClick={() => { setViewMode("list"); localStorage.setItem("bb_graph_view_mode", "list"); }} aria-label="Graph list" title="Graph list"><List className="size-3.5" /></button>
+            <div className="bb-segmented" role="group" aria-label="Graph view">
+              <button type="button" aria-pressed={viewMode === "visual"} className={viewMode === "visual" ? "is-active" : ""} onClick={() => { setViewMode("visual"); localStorage.setItem("bb_graph_view_mode", "visual"); }} aria-label="Visual graph" title="Visual graph"><Network className="size-4" aria-hidden="true" /></button>
+              <button type="button" aria-pressed={viewMode === "list"} className={viewMode === "list" ? "is-active" : ""} onClick={() => { setViewMode("list"); localStorage.setItem("bb_graph_view_mode", "list"); }} aria-label="Graph list" title="Graph list"><List className="size-4" aria-hidden="true" /></button>
             </div>
             <label className="bb-compact-select" title="Graph layout">
               <LayoutDashboard className="size-3.5" />
@@ -1254,7 +1313,7 @@ export function GraphScreen({
                     <GraphFilter label="Origin" value={filterProvider} onChange={setFilterProvider} options={[["all", "All origins"], ["ai", t("ai")], ["deterministic", t("system")], ["backlink", t("backlink")]]} />
                     <GraphFilter label="Minimum confidence" value={String(filterConfidence)} onChange={(value) => setFilterConfidence(Number(value))} options={[["0", "Any confidence"], ["90", "90%+"], ["70", "70%+"], ["50", "50%+"]]} />
                   </div>
-                  <button className="bb-action mt-3 h-8 px-3 text-[11px]" onClick={() => { setFilterType("brain_view"); setFilterStatus("all"); setFilterProvider("all"); setFilterConfidence(0); }}>Clear filters</button>
+                  <button className="bb-action mt-3 h-8 px-3 text-2xs" onClick={() => { setFilterType("brain_view"); setFilterStatus("all"); setFilterProvider("all"); setFilterConfidence(0); }}>Clear filters</button>
                 </div>
               )}
             </div>
@@ -1269,42 +1328,42 @@ export function GraphScreen({
                 </div>
               )}
             </div>
-            {flowActive && <button className="bb-action h-8 px-2.5 text-[11px] text-accent" onClick={exitFlow}>Exit Flow · {Math.floor(flowTurns.length / 2)}</button>}
+            {flowActive && <button type="button" className="bb-action h-9 px-3 text-sm" onClick={exitFlow}>Exit Flow · {Math.floor(flowTurns.length / 2)}</button>}
           </div>
         )}
       </div>
 
       {graphMutationStatus && !askOnly && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2 text-[11px]" role="status" aria-live="polite">
+        <div className="bb-graph-banner" role="status" aria-live="polite">
           <RefreshCw className={`size-3.5 ${graphMutationStatus.phase === "failed" ? "text-danger" : "text-accent"} ${graphMutationStatus.phase === "working" ? "animate-spin" : ""}`} />
           <span className="font-medium text-foreground">{graphMutationStatus.message}</span>
           {graphMutationStatus.impact?.invalidatedInsights ? <span className="text-muted">{graphMutationStatus.impact.invalidatedInsights} dependent insight{graphMutationStatus.impact.invalidatedInsights === 1 ? "" : "s"} invalidated</span> : null}
-          {graphMutationStatus.phase !== "working" && <button type="button" className="ml-auto text-xs text-muted hover:text-foreground" onClick={() => setGraphMutationStatus(null)}>Dismiss</button>}
+          {graphMutationStatus.phase !== "working" && <button type="button" className="bb-action bb-action--quiet ml-auto h-8 px-3 text-xs" onClick={() => setGraphMutationStatus(null)}>Dismiss</button>}
         </div>
       )}
 
       {!askOnly && (graphPipeline.active > 0 || graphPipeline.degraded > 0) && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2 text-[11px]" role="status">
-          <RefreshCw className={`size-3.5 text-accent ${graphPipeline.active ? "animate-spin" : ""}`} />
+        <div className="bb-graph-banner" role="status">
+          {apiUrl !== "__demo__" ? <AgentsAtWork apiUrl={apiUrl} limit={5} /> : null}
           <span className="font-medium text-foreground">
-            {graphPipeline.active > 0 ? `${graphPipeline.active} note${graphPipeline.active === 1 ? "" : "s"} enriching` : "Graph enrichment needs attention"}
+            {graphPipeline.active > 0 ? `${graphPipeline.active} note${graphPipeline.active === 1 ? "" : "s"} being added to the graph` : "Graph enrichment needs attention"}
           </span>
-          {graphPipeline.estimatedRemainingSeconds != null && <span className="text-muted">{formatGraphEtaRange(graphPipeline.estimatedRemainingSeconds, graphPipeline.estimatedRemainingSecondsP95)}</span>}
-          {graphPipeline.degraded > 0 && <button className="bb-action bb-action--danger ml-auto h-7 px-2.5 text-[10px]" onClick={() => router.push(appPath("/activity") as Route)}>{graphPipeline.degraded} failed pipeline{graphPipeline.degraded === 1 ? "" : "s"}</button>}
+          {graphPipeline.active > 0 && graphPipeline.estimatedRemainingSeconds != null && <span className="text-muted">{formatGraphEtaRange(graphPipeline.estimatedRemainingSeconds, graphPipeline.estimatedRemainingSecondsP95)}</span>}
+          {graphPipeline.degraded > 0 && <button type="button" className="bb-action bb-action--danger ml-auto h-8 px-3 text-xs" onClick={() => router.push(appPath("/activity") as Route)}>{graphPipeline.degraded} failed pipeline{graphPipeline.degraded === 1 ? "" : "s"}</button>}
         </div>
       )}
 
       {["pending", "running"].includes(researchRun?.status || "") && !askOnly && (
-        <div className="flex items-center gap-3 border-b border-border bg-surface px-4 py-2 text-[11px]" role="status">
+        <div className="flex items-center gap-3 border-b border-border bg-surface px-4 py-2 text-2xs" role="status">
           <BrainCircuit className="size-4 text-accent" />
           <span className="font-medium text-foreground">Researching knowledge gaps</span>
           <span className="text-muted">{researchRun?.progress || 0}% · external sources enabled</span>
-          <button className="bb-action ml-auto h-7 px-2.5 text-[10px]" onClick={cancelOnlineResearch}>Cancel</button>
+          <button className="bb-action ml-auto h-7 px-2.5 text-2xs" onClick={cancelOnlineResearch}>Cancel</button>
         </div>
       )}
 
       {researchStatus && !askOnly && (
-        <div className="border-b border-border/40 bg-surface px-4 py-1.5 text-center text-[11px] text-muted" role="status">
+        <div className="border-b border-border/40 bg-surface px-4 py-1.5 text-center text-2xs text-muted" role="status">
           {researchStatus}
         </div>
       )}
@@ -1313,14 +1372,14 @@ export function GraphScreen({
         <div className="border-b border-border/40 bg-panel/80 px-4 py-3">
           <div className="mx-auto max-w-5xl rounded-xl border border-border/50 bg-surface/70 p-3">
             <div className="mb-1 flex items-center gap-2">
-              <span className={`text-[10px] font-semibold uppercase tracking-wide ${inference.status === "provider_unavailable" ? "text-danger" : "text-accent"}`}>
+              <span className={`text-2xs font-semibold ${inference.status === "provider_unavailable" ? "text-danger" : "text-accent"}`}>
                 {inference.status === "provider_unavailable" ? "Provider unavailable" : t("graphInference")}
               </span>
-              <span className="rounded-full bg-panel px-2 py-0.5 text-[10px] text-muted">{inference.status}</span>
+              <span className="rounded-full bg-panel px-2 py-0.5 text-2xs text-muted">{inference.status}</span>
             </div>
             <AskMarkdown content={inference.answer} references={inference.references} className={["error", "provider_unavailable"].includes(inference.status) ? "text-danger" : "text-foreground"} />
             {["error", "provider_unavailable"].includes(inference.status) && (
-              <p className="mt-2 rounded-lg bg-panel px-2 py-1 text-[11px] text-muted">
+              <p className="mt-2 rounded-lg bg-panel px-2 py-1 text-2xs text-muted">
                 No BerryBrain answer was created. Retry the request or review the active provider and model in Settings.
               </p>
             )}
@@ -1329,7 +1388,7 @@ export function GraphScreen({
                 {relatedInferenceNodes.map((node) => (
                   <button
                     key={node.id}
-                    className="rounded-full bg-panel px-2 py-1 text-[10px] text-muted hover:text-foreground"
+                    className="rounded-full bg-panel px-2 py-1 text-2xs text-muted hover:text-foreground"
                     onClick={() => {
                       centerNode(node.id);
                     }}
@@ -1340,8 +1399,8 @@ export function GraphScreen({
               </div>
             )}
             {inference.status !== "provider_unavailable" && !!inference.evidence?.length && (
-              <div className="mt-2 space-y-1 text-[11px] text-muted">
-                <div className="text-[10px] font-medium uppercase tracking-wide text-muted-soft">{t("evidence")}</div>
+              <div className="mt-2 space-y-1 text-2xs text-muted">
+                <div className="text-2xs font-medium text-muted-soft">{t("evidence")}</div>
                 {inference.evidence.slice(0, 4).map((item, index) => (
                   <div key={index} className="rounded-lg bg-panel/70 px-2 py-1">
                     {formatInferenceEvidence(item)}
@@ -1351,28 +1410,28 @@ export function GraphScreen({
             )}
             <AskReferenceList references={inference.references} />
             {(inference.provider || inference.model) && (
-              <div className="mt-1 text-[10px] text-muted-soft">
+              <div className="mt-1 text-2xs text-muted-soft">
                 {t("ai")}: {inference.provider || "provider"} {inference.model ? `· ${inference.model}` : ""}{inference.fallbackUsed ? " · fallback after primary failure" : ""}
               </div>
             )}
             <div className="mt-2 flex flex-wrap gap-1">
               {!flowActive && !["error", "provider_unavailable"].includes(inference.status) && (
-                <button className="bb-action px-3 py-1 text-[10px] font-semibold text-violet-600" onClick={startFlow}>
+                <button className="bb-action px-3 py-1 text-2xs font-semibold text-violet-600" onClick={startFlow}>
                   Continue in Flow
                 </button>
               )}
               {inference.status === "provider_unavailable" && (
-                <button className="bb-action px-3 py-1 text-[10px] font-semibold" onClick={() => void runInference(inference.question)}>
+                <button className="bb-action px-3 py-1 text-2xs font-semibold" onClick={() => void runInference(inference.question)}>
                   <RefreshCw className="mr-1 inline size-3" />Retry
                 </button>
               )}
               {inference.status === "provider_unavailable" && onOpenSettings && (
-                <button className="bb-action px-3 py-1 text-[10px] font-semibold" onClick={onOpenSettings}>
+                <button className="bb-action px-3 py-1 text-2xs font-semibold" onClick={onOpenSettings}>
                   <Settings className="mr-1 inline size-3" />Open Settings
                 </button>
               )}
               <button
-                className="bb-action px-3 py-1 text-[10px] disabled:cursor-not-allowed disabled:opacity-50"
+                className="bb-action px-3 py-1 text-2xs disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={
                   inferenceSaving
                   || inference.status === "saved_as_insight"
@@ -1388,10 +1447,10 @@ export function GraphScreen({
               >
                 {inferenceSaving ? "Creating..." : inference.status === "saved_as_insight" ? "Insight created" : "Create insight"}
               </button>
-              <button className="bb-action px-3 py-1 text-[10px]" onClick={() => setInference(null)}>{t("close")}</button>
+              <button className="bb-action px-3 py-1 text-2xs" onClick={() => setInference(null)}>{t("close")}</button>
             </div>
             {inferenceSaveStatus && (
-              <div className="mt-2 rounded-lg bg-panel/70 px-2 py-1 text-[10px] text-muted">
+              <div className="mt-2 rounded-lg bg-panel/70 px-2 py-1 text-2xs text-muted">
                 {inferenceSaveStatus}
               </div>
             )}
@@ -1399,172 +1458,254 @@ export function GraphScreen({
         </div>
       )}
 
-      {askOnly ? (
-        <div className={`flex flex-1 flex-col overflow-y-auto bg-background ${editorTarget ? "px-4 py-5 sm:px-5" : "px-4 py-8 sm:px-6 sm:py-12 lg:px-10"}`}>
-          <div className={`mx-auto w-full max-w-6xl ${editorTarget ? "space-y-6" : "space-y-10"}`}>
-            <section className="mx-auto w-full max-w-4xl text-center" aria-labelledby="ask-workspace-title">
-              <div className="mx-auto mb-4 grid size-12 place-items-center rounded-xl border border-accent/30 bg-accent-soft text-lg font-semibold text-accent" aria-hidden="true">ASK</div>
-              <h1 id="ask-workspace-title" className="text-3xl font-semibold leading-tight text-foreground sm:text-4xl">Ask BerryBrain</h1>
-              <form
-                className="mt-7 rounded-xl border border-border bg-panel p-2 sm:p-3"
-                aria-label="Ask your knowledge graph"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void runInference();
-                }}
+      {askOnly ? (() => {
+        const thread = flowTurns.length > 0 || Boolean(inference) || inferLoading;
+        const failedAnswer = inference ? ["error", "provider_unavailable"].includes(inference.status) : false;
+        const inFlowThread = flowTurns.length > 0;
+        const composer = (
+          <form
+            className={`bb-ask-composer ${flowActive ? "is-flow" : ""}`}
+            aria-label="Ask your knowledge graph"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!query.trim() || inferLoading) return;
+              void runInference();
+              // The question moves into the conversation; the box is free for the next one.
+              setPendingQuestion(query.trim());
+              setQuery("");
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <input
+                ref={askInputRef}
+                type="text"
+                aria-label="Question"
+                className="h-12 min-w-0 flex-1 bg-transparent px-2 text-base text-foreground outline-none placeholder:text-muted-soft"
+                placeholder={thread ? (flowActive ? "Ask your graph a follow-up…" : "Ask your graph another question…") : "Ask your graph about its content or structure…"}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                autoComplete="off"
+              />
+              <VoicePromptButton value={query} onChange={setQuery} className="h-10 w-10" />
+              <button
+                type="submit"
+                className="bb-action bb-action--primary h-10 shrink-0 px-5 text-sm font-semibold"
+                disabled={inferLoading || !query.trim()}
               >
-                <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-                  <input
-                    ref={askInputRef}
-                    type="text"
-                    className="h-14 min-w-0 basis-full rounded-lg border border-border bg-background px-4 text-base text-foreground outline-none placeholder:text-muted-soft focus:border-accent focus:outline focus:outline-3 focus:outline-accent/20 sm:basis-0 sm:flex-1"
-                    placeholder="Ask your graph about its content or structure..."
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                  <VoicePromptButton value={query} onChange={setQuery} className="h-12 w-12" />
-                  <button
-                    type="submit"
-                    className="bb-action bb-action--primary h-12 min-w-0 flex-1 px-4 text-sm font-semibold sm:flex-none sm:px-6"
-                    disabled={inferLoading || !query.trim()}
-                  >
-                    {inferLoading ? "Thinking" : "Ask"}
-                  </button>
+                {inferLoading ? "Thinking" : "Ask"}
+              </button>
+            </div>
+            {flowActive && (
+              <div className="mt-1.5 flex items-center justify-between gap-3 border-t border-border px-2 pt-1.5 text-xs text-muted">
+                <span className="flex items-center gap-1.5"><span className="bb-dot" style={{ color: "#8B6F9F" }} aria-hidden="true" />Flow keeps the conversation as context</span>
+                <div className="flex gap-3">
+                  {inferLoading && <button type="button" className="font-semibold text-accent-ink" onClick={cancelFlowRequest}>Cancel response</button>}
+                  <button type="button" className="font-semibold hover:text-foreground" onClick={exitFlow}>Exit Flow · {Math.floor(flowTurns.length / 2)}</button>
                 </div>
-                {flowActive && (
-                  <div className="mt-2 flex items-center justify-between border-t border-border px-1 pt-2 text-[11px] text-muted">
-                    <span>Flow · {Math.floor(flowTurns.length / 2)} turns</span>
-                    <div className="flex gap-2">
-                      {inferLoading && <button type="button" className="font-semibold text-accent" onClick={cancelFlowRequest}>Cancel response</button>}
-                      <button type="button" className="font-semibold text-muted hover:text-foreground" onClick={exitFlow}>Exit Flow</button>
-                    </div>
-                  </div>
-                )}
-              </form>
-            </section>
-
-            <AskDraftRecovery apiUrl={apiUrl} />
-            <AskFailedRecovery apiUrl={apiUrl} />
-
-            {inferLoading && (
-              <div className="mx-auto flex max-w-4xl items-center justify-center gap-3 border-y border-border py-5" role="status">
-                <span className="size-5 animate-spin rounded-full border-2 border-border border-t-accent" />
-                <p className="text-sm font-medium text-muted">Grounding answer in your graph...</p>
               </div>
             )}
-
-            {inference && !inferLoading && (
-              <section className="mx-auto max-w-4xl border-y border-border py-6 text-left" aria-label={inference.status === "provider_unavailable" ? "Ask unavailable" : "Graph answer"} aria-live="polite">
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase ${inference.status === "provider_unavailable" ? "text-danger" : "text-accent"}`}>
-                    {inference.status === "provider_unavailable" && <AlertTriangle className="size-3.5" />}
-                    {inference.status === "provider_unavailable" ? "Provider unavailable" : "BerryBrain answer"}
-                  </span>
-                  <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] text-muted">{inference.status}</span>
-                  {inference.activeSkills?.map((skill) => (
-                    <span
-                      key={skill.id}
-                      data-testid="active-skill-badge"
-                      className="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent"
-                      title={`Skill triggered automatically: ${skill.name}`}
-                    >
-                      <Sparkles className="size-2.5" aria-hidden="true" />
-                      Skill: {skill.name}
-                    </span>
-                  ))}
-                </div>
-                <AskMarkdown content={inference.answer} references={inference.references} className={["error", "provider_unavailable"].includes(inference.status) ? "text-danger" : "text-foreground"} />
-                <AskReferenceList references={inference.references} />
-                {inference.status === "provider_unavailable" && (
-                  <p className="mt-2 text-sm leading-6 text-muted">No answer was created or added to the conversation. Retry the request or review the active provider and model.</p>
+          </form>
+        );
+        const suggestions = variedSuggestions(askSuggestions?.questions || [], 4);
+        return (
+        <div className={`flex flex-1 flex-col overflow-y-auto bg-background ${editorTarget ? "px-4 pt-5 sm:px-5" : "px-4 pt-8 sm:px-6 lg:px-10"}`}>
+          <div className={`mx-auto flex w-full flex-1 flex-col ${thread ? "max-w-5xl" : "max-w-3xl"}`}>
+            {!thread ? (
+              <section className="flex flex-1 flex-col justify-center pb-16 text-center" aria-labelledby="ask-workspace-title">
+                <div className="bb-ask-hero-agent mx-auto mb-3" aria-hidden="true"><AgentSprite agent="researcher" state="idle" /></div>
+                <h1 id="ask-workspace-title" className={`bb-rise font-semibold tracking-tight text-foreground ${editorTarget ? "text-2xl" : "text-3xl sm:text-[2.5rem]"}`}>Ask BerryBrain</h1>
+                <p className="bb-rise mx-auto mt-2 max-w-xl text-base leading-7 text-muted" style={{ "--i": 1 } as React.CSSProperties}>
+                  Answers come from your notes and your graph, with the sources beside them.
+                </p>
+                <div className="bb-rise mt-7 text-left" style={{ "--i": 2 } as React.CSSProperties}>{composer}</div>
+                <AskDraftRecovery apiUrl={apiUrl} />
+                <AskFailedRecovery apiUrl={apiUrl} />
+                {!editorTarget && (suggestionsLoading || suggestions.length > 0) && (
+                  <section className="bb-rise mt-8 text-left" style={{ "--i": 3 } as React.CSSProperties} aria-label="Suggested questions">
+                    <h2 className="mb-3 flex items-baseline justify-between gap-3 text-sm font-semibold text-foreground">
+                      Suggested next questions
+                      {askSuggestions && <span className="text-xs font-normal text-muted">{askSuggestions.graph.nodes.toLocaleString()} nodes · {askSuggestions.graph.edges.toLocaleString()} relationships</span>}
+                    </h2>
+                    {suggestionsLoading ? (
+                      <div className="grid gap-2 sm:grid-cols-2">{[0, 1, 2, 3].map((index) => <div key={index} className="bb-skeleton h-[4.5rem]" />)}</div>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {suggestions.map((item) => (
+                          <button key={item.id} type="button" className="bb-ask-suggestion" onClick={() => { setQuery(item.prompt); askInputRef.current?.focus(); }}>
+                            <span className="text-xs font-medium text-accent-ink">{item.topic}</span>
+                            <span className="mt-0.5 line-clamp-2 text-sm leading-6 text-foreground">{item.prompt}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
                 )}
-                {inference.status !== "provider_unavailable" && !!inference.evidence?.length && (
-                  <div className="mt-5 space-y-2">
-                    <h2 className="text-[11px] font-semibold uppercase text-muted">Evidence</h2>
-                    {inference.evidence.slice(0, 6).map((item, index) => (
-                      <div key={index} className="border-l-2 border-accent/40 pl-3 text-xs leading-5 text-muted">{formatInferenceEvidence(item)}</div>
-                    ))}
-                  </div>
-                )}
-                {inference.status !== "provider_unavailable" && !!relatedInferenceNodes.length && (
-                  <div className="mt-5 flex flex-wrap gap-2">
-                    {relatedInferenceNodes.map((node) => {
-                      const recordId = graphNodeRecordId(graphData?.nodes.find((item) => item.id === node.id));
-                      return <button key={node.id} className="bb-action px-3 py-1.5 text-xs" onClick={() => {
-                        if (recordId) window.location.href = appPath(`/graph/nodes/${recordId}`);
-                      }}>{node.label}</button>;
-                    })}
-                  </div>
-                )}
-                <div className="mt-5 flex flex-wrap items-center gap-2">
-                  {!flowActive && !["error", "provider_unavailable"].includes(inference.status) && <button className="bb-action px-3 py-1.5 text-xs font-semibold" onClick={startFlow}>Continue in Flow</button>}
-                  {inference.status === "provider_unavailable" && <button className="bb-action inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold" onClick={() => void runInference(inference.question)}><RefreshCw className="size-3.5" />Retry</button>}
-                  {inference.status === "provider_unavailable" && onOpenSettings && <button className="bb-action bb-action--primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold" onClick={onOpenSettings}><Settings className="size-3.5" />Open Settings</button>}
-                  {inference.status !== "provider_unavailable" && <button
-                    className="bb-action px-3 py-1.5 text-xs"
-                    disabled={inferenceSaving || inference.status === "saved_as_insight" || (!inference.inferenceId && !flowSessionId) || !["answered", "success", "sufficient_evidence", "insufficient_evidence"].includes(inference.status)}
-                    onClick={saveInferenceAsInsight}
-                  >{inferenceSaving ? "Creating..." : inference.status === "saved_as_insight" ? "Insight created" : "Create insight"}</button>}
-                  {!['error', 'provider_unavailable'].includes(inference.status) && (inference.inferenceId || (flowActive && flowSessionId)) && <>
-                    <button className={`bb-action grid size-8 place-items-center p-0 ${askFeedback === "upvoted" ? "text-success" : ""}`} aria-label="Mark answer as useful" title="Mark answer as useful" onClick={() => void recordAskFeedback("upvoted")}><ThumbsUp className="size-3.5" /></button>
-                    <button className={`bb-action grid size-8 place-items-center p-0 ${askFeedback === "downvoted" ? "text-danger" : ""}`} aria-label="Mark answer as not useful" title="Mark answer as not useful" onClick={() => void recordAskFeedback("downvoted")}><ThumbsDown className="size-3.5" /></button>
-                  </>}
-                  <button className="px-2 py-1.5 text-xs text-muted hover:text-foreground" onClick={() => setInference(null)}>{inference.status === "provider_unavailable" ? "Dismiss" : "Clear answer"}</button>
-                  {(inference.provider || inference.model) && <span className="ml-auto text-[10px] text-muted">{inference.provider || "provider"}{inference.model ? ` · ${inference.model}` : ""}{inference.fallbackUsed ? ` · fallback used (${inference.fallbackReason?.replaceAll("_", " ") || "primary unavailable"})` : ""}</span>}
-                </div>
-                {inference.answer.trim() && !["error", "provider_unavailable"].includes(inference.status) && <AskNotePlan key={flowActive && flowTurns.length ? `turn-${flowTurns[flowTurns.length - 1].id}` : `inference-${inference.inferenceId ?? inference.answer}`} answer={inference.answer} question={inference.question} references={inference.references} apiUrl={apiUrl} />}
-                {editorTarget && inference.answer.trim() && !["error", "provider_unavailable"].includes(inference.status) && <AskEditorDiffPlan key={flowActive && flowTurns.length ? `editor-turn-${flowTurns[flowTurns.length - 1].id}` : `editor-inference-${inference.inferenceId ?? inference.answer}`} answer={inference.answer} references={inference.references} editorTarget={editorTarget} />}
-                {inferenceSaveStatus && <p className="mt-3 text-xs text-muted">{inferenceSaveStatus}</p>}
-                {askFeedback === "error" && <p className="mt-3 text-xs text-danger">Answer feedback could not be recorded.</p>}
-                {["upvoted", "downvoted"].includes(askFeedback) && <p className="mt-3 text-xs text-muted">Feedback recorded for future context-aware validation.</p>}
-              </section>
-            )}
-
-            {flowTurns.length > 0 && (
-              <section className="mx-auto max-w-4xl" aria-label="Ask conversation">
-                <div className="mb-4 flex items-center justify-between"><h2 className="text-xs font-semibold uppercase text-muted">Conversation</h2><span className="text-[11px] text-muted">{Math.floor(flowTurns.length / 2)} turns</span></div>
-                <div className="space-y-3">
-                  {flowTurns.map((turn) => <article key={turn.id} className={`max-w-[90%] rounded-lg border border-border px-4 py-3 ${turn.role === "user" ? "ml-auto bg-accent-soft" : "bg-panel"}`}>
-                    <div className="mb-1 text-[10px] font-semibold uppercase text-muted">{turn.role === "user" ? "You" : "BerryBrain"}</div>
-                    {turn.role === "user"
-                      ? <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">{turn.content}</p>
-                      : <><AskMarkdown content={turn.content} references={turn.references} className="text-foreground" /><AskReferenceList references={turn.references} />{(turn.provider || turn.model) && <p className="mt-2 text-[10px] text-muted">{turn.provider || "provider"}{turn.model ? ` · ${turn.model}` : ""}{turn.fallbackUsed ? ` · fallback used (${turn.fallbackReason?.replaceAll("_", " ") || "primary unavailable"})` : ""}</p>}</>}
-                  </article>)}
-                </div>
-              </section>
-            )}
-
-            {!editorTarget && (suggestionsLoading || (askSuggestions?.questions.length || 0) > 0) && (
-              <section aria-label="Suggested questions">
-                <div className="mb-4 flex items-end justify-between gap-4">
-                  <div>
-                    <h2 className="text-sm font-semibold text-foreground">Suggested next questions</h2>
-                    {askSuggestions && <p className="mt-1 text-[11px] text-muted">{askSuggestions.graph.nodes} nodes · {askSuggestions.graph.edges} relationships</p>}
-                  </div>
-                </div>
-                {suggestionsLoading ? <div className="h-32 animate-pulse rounded-xl border border-border bg-panel" /> : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {askSuggestions?.questions.map((item) => <button key={item.id} className="bb-card bb-card--interactive flex min-h-36 flex-col border border-border p-5 text-left focus-visible:outline focus-visible:outline-accent" onClick={() => { setQuery(item.prompt); askInputRef.current?.focus(); }}>
-                      <span className="block text-[10px] font-semibold uppercase text-accent">{item.topic}</span>
-                      <span className="mt-3 block text-sm leading-6 text-foreground">{item.prompt}</span>
-                      <span className="mt-3 block text-[10px] uppercase text-muted">{item.source.replaceAll("_", " ")}</span>
-                    </button>)}
-                  </div>
+                {!editorTarget && (askSuggestions?.topics.length || 0) > 0 && (
+                  <section className="bb-rise mt-6 text-left" style={{ "--i": 4 } as React.CSSProperties} aria-label="Graph topics">
+                    <h2 className="mb-2 text-xs font-medium text-muted">Or start from a topic</h2>
+                    <div className="flex flex-wrap gap-1.5">
+                      {askSuggestions?.topics.slice(0, 14).map((topic) => (
+                        <button key={topic} type="button" className="bb-chip hover:!text-foreground" onClick={() => { setQuery(topic); askInputRef.current?.focus(); }}>{topic}</button>
+                      ))}
+                    </div>
+                  </section>
                 )}
               </section>
-            )}
+            ) : (
+              <>
+                <header className="mb-6 flex items-center justify-between gap-3">
+                  <h1 id="ask-workspace-title" className="flex items-center gap-2 text-lg font-semibold">Ask BerryBrain
+                    {flowActive && <span className="bb-chip !min-h-0 text-2xs">Flow</span>}
+                  </h1>
+                  <button type="button" className="bb-action bb-action--quiet px-3 text-sm" onClick={() => { if (flowActive) exitFlow(); setInference(null); setQuery(""); askInputRef.current?.focus(); }}>
+                    <Plus className="size-4" aria-hidden="true" />New question
+                  </button>
+                </header>
+                <AskDraftRecovery apiUrl={apiUrl} />
+                <AskFailedRecovery apiUrl={apiUrl} />
 
-            {!editorTarget && (askSuggestions?.topics.length || 0) > 0 && (
-              <section className="border-t border-border pt-7 text-center" aria-label="Graph topics">
-                <h2 className="mb-4 text-xs font-semibold uppercase text-muted">Topic cloud</h2>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {askSuggestions?.topics.map((topic, index) => <button key={topic} className="rounded-full border border-border bg-panel px-3 py-1.5 text-foreground hover:border-accent hover:text-accent" style={{ fontSize: `${Math.max(11, 16 - (index % 5))}px` }} onClick={() => { setQuery(topic); askInputRef.current?.focus(); }}>{topic}</button>)}
+                <div className="flex-1 space-y-6 pb-6">
+                  {inFlowThread && (
+                    <section className="space-y-6" aria-label="Ask conversation">
+                      {flowTurns.map((turn) => turn.role === "user" ? (
+                        <p key={turn.id} className="bb-ask-question">{turn.content}</p>
+                      ) : (
+                        <article key={turn.id} className="bb-ask-answer">
+                          <p className="bb-ask-answer__by"><BerryAvatar />BerryBrain</p>
+                          <AskMarkdown content={turn.content} references={turn.references} className="text-foreground" />
+                          <AskReferenceList references={turn.references} />
+                          {(turn.provider || turn.model) && <p className="mt-2 text-xs text-muted">{turn.provider || "provider"}{turn.model ? ` · ${turn.model}` : ""}{turn.fallbackUsed ? ` · fallback used (${turn.fallbackReason?.replaceAll("_", " ") || "primary unavailable"})` : ""}</p>}
+                        </article>
+                      ))}
+                    </section>
+                  )}
+
+                  {!inFlowThread && !inferLoading && inference?.question && <p className="bb-ask-question">{inference.question}</p>}
+                  {inferLoading && pendingQuestion && !(flowTurns[flowTurns.length - 1]?.role === "user" && flowTurns[flowTurns.length - 1]?.content === pendingQuestion) && (
+                    <p className="bb-ask-question">{pendingQuestion}</p>
+                  )}
+
+                  {inference && !inferLoading && (
+                    <section className={`grid gap-6 ${!failedAnswer && (inference.references?.length || relatedInferenceNodes.length || inference.evidence?.length) ? "xl:grid-cols-[minmax(0,1fr)_17rem]" : ""}`}
+                      aria-label={inference.status === "provider_unavailable" ? "Ask unavailable" : "Graph answer"} aria-live="polite">
+                      <article className={`bb-ask-answer ${failedAnswer ? "is-failed" : ""}`}>
+                        {!inFlowThread && (
+                          <div className="mb-3 flex flex-wrap items-center gap-2">
+                            <p className={`bb-ask-answer__by !mb-0 ${failedAnswer ? "!text-danger" : ""}`}>
+                              {failedAnswer ? <AlertTriangle className="size-4" aria-hidden="true" /> : <BerryAvatar />}
+                              {inference.status === "provider_unavailable" ? "Provider unavailable" : "BerryBrain answer"}
+                            </p>
+                            {inference.activeSkills?.map((skill) => (
+                              <span key={skill.id} data-testid="active-skill-badge" className="bb-chip !min-h-0 gap-1 text-2xs" title={`Skill triggered automatically: ${skill.name}`}>
+                                <Sparkles className="size-3" aria-hidden="true" />Skill: {skill.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {!inFlowThread && <AskMarkdown content={inference.answer} references={inference.references} className={failedAnswer ? "text-danger" : "text-foreground"} />}
+                        {inference.status === "provider_unavailable" && (
+                          <p className="mt-2 text-sm leading-6 text-muted">No answer was created or added to the conversation. Retry the request or review the active provider and model.</p>
+                        )}
+                        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                          {!flowActive && !failedAnswer && <button type="button" className="bb-action px-3 text-sm font-medium" onClick={startFlow}><MessagesSquare className="size-4" aria-hidden="true" />Continue in Flow</button>}
+                          {inference.status === "provider_unavailable" && <button type="button" className="bb-action px-3 text-sm font-medium" onClick={() => void runInference(inference.question)}><RefreshCw className="size-4" aria-hidden="true" />Retry</button>}
+                          {inference.status === "provider_unavailable" && onOpenSettings && <button type="button" className="bb-action bb-action--primary px-3 text-sm font-medium" onClick={onOpenSettings}><Settings className="size-4" aria-hidden="true" />Open Settings</button>}
+                          {inference.status !== "provider_unavailable" && <button
+                            type="button"
+                            className="bb-action px-3 text-sm"
+                            disabled={inferenceSaving || inference.status === "saved_as_insight" || (!inference.inferenceId && !flowSessionId) || !["answered", "success", "sufficient_evidence", "insufficient_evidence"].includes(inference.status)}
+                            onClick={saveInferenceAsInsight}
+                          ><Lightbulb className="size-4" aria-hidden="true" />{inferenceSaving ? "Creating..." : inference.status === "saved_as_insight" ? "Insight created" : "Create insight"}</button>}
+                          {!failedAnswer && (inference.inferenceId || (flowActive && flowSessionId)) && <span className="ml-auto flex gap-1">
+                            <button type="button" className={`bb-icon-button ${askFeedback === "upvoted" ? "!text-success" : ""}`} aria-pressed={askFeedback === "upvoted"} aria-label="Mark answer as useful" title="Mark answer as useful" onClick={() => void recordAskFeedback("upvoted")}><ThumbsUp className="size-4" /></button>
+                            <button type="button" className={`bb-icon-button ${askFeedback === "downvoted" ? "!text-danger" : ""}`} aria-pressed={askFeedback === "downvoted"} aria-label="Mark answer as not useful" title="Mark answer as not useful" onClick={() => void recordAskFeedback("downvoted")}><ThumbsDown className="size-4" /></button>
+                          </span>}
+                          <button type="button" className={`bb-action bb-action--quiet px-2 text-sm ${!failedAnswer && (inference.inferenceId || (flowActive && flowSessionId)) ? "" : "ml-auto"}`} onClick={() => setInference(null)}>{inference.status === "provider_unavailable" ? "Dismiss" : "Clear answer"}</button>
+                        </div>
+                        {inferenceSaveStatus && <p className="mt-3 text-sm text-muted" role="status">{inferenceSaveStatus}</p>}
+                        {askFeedback === "error" && <p className="mt-3 text-sm text-danger" role="alert">Answer feedback could not be recorded.</p>}
+                        {["upvoted", "downvoted"].includes(askFeedback) && <p className="mt-3 text-sm text-muted" role="status">Thank you. Feedback recorded for future answers.</p>}
+                        {inference.answer.trim() && !failedAnswer && <AskNotePlan key={flowActive && flowTurns.length ? `turn-${flowTurns[flowTurns.length - 1].id}` : `inference-${inference.inferenceId ?? inference.answer}`} answer={inference.answer} question={inference.question} references={inference.references} apiUrl={apiUrl} />}
+                        {editorTarget && inference.answer.trim() && !failedAnswer && <AskEditorDiffPlan key={flowActive && flowTurns.length ? `editor-turn-${flowTurns[flowTurns.length - 1].id}` : `editor-inference-${inference.inferenceId ?? inference.answer}`} answer={inference.answer} references={inference.references} editorTarget={editorTarget} />}
+                        {(inference.provider || inference.model || inference.status) && (
+                          <details className="mt-3 text-xs text-muted">
+                            <summary className="cursor-pointer select-none hover:text-foreground">Technical details</summary>
+                            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                              <dt>Status</dt><dd className="text-foreground">{inference.status.replaceAll("_", " ")}</dd>
+                              {inference.provider && <><dt>Provider</dt><dd className="text-foreground">{inference.provider}</dd></>}
+                              {inference.model && <><dt>Model</dt><dd className="break-all text-foreground">{inference.model}</dd></>}
+                              {inference.fallbackUsed && <><dt>Fallback</dt><dd className="text-foreground">{inference.fallbackReason?.replaceAll("_", " ") || "primary unavailable"}</dd></>}
+                            </dl>
+                          </details>
+                        )}
+                      </article>
+                      {!failedAnswer && (inference.references?.length || relatedInferenceNodes.length || inference.evidence?.length) ? (
+                        <aside className="bb-ask-sources" aria-label="Sources of the answer">
+                          {!inFlowThread && !!inference.references?.length && (
+                            <div>
+                              <h2 className="mb-2 text-sm font-semibold">Sources</h2>
+                              <AskReferenceList references={inference.references} />
+                            </div>
+                          )}
+                          {!!relatedInferenceNodes.length && (
+                            <div>
+                              <h2 className="mb-2 text-sm font-semibold">In your graph</h2>
+                              <div className="flex flex-wrap gap-1.5">
+                                {relatedInferenceNodes.map((node) => {
+                                  const recordId = graphNodeRecordId(graphData?.nodes.find((item) => item.id === node.id));
+                                  return <button key={node.id} type="button" className="bb-chip hover:!text-foreground" disabled={!recordId} onClick={() => {
+                                    if (recordId) window.location.href = appPath(`/graph/nodes/${recordId}`);
+                                  }}>{node.label}</button>;
+                                })}
+                              </div>
+                            </div>
+                          )}
+                          {!!inference.evidence?.length && (
+                            <details>
+                              <summary className="cursor-pointer select-none text-sm font-semibold">Evidence used <span className="font-normal text-muted">{Math.min(6, inference.evidence.length)}</span></summary>
+                              <div className="mt-2 space-y-2">
+                                {inference.evidence.slice(0, 6).map((item, index) => (
+                                  <p key={index} className="border-l-2 border-accent/40 pl-3 text-xs leading-5 text-muted">{formatInferenceEvidence(item)}</p>
+                                ))}
+                              </div>
+                            </details>
+                          )}
+                        </aside>
+                      ) : null}
+                    </section>
+                  )}
+
+                  {inferLoading && <AskThinking />}
+
+                  {!inferLoading && !editorTarget && !flowActive && inference && (suggestions.length > 0 || (askSuggestions?.topics.length || 0) > 0) && (
+                    <section className="bb-rise border-t border-border pt-5" aria-label="Suggested questions">
+                      <h2 className="mb-2 text-sm font-semibold text-foreground">Ask next</h2>
+                      <div className="flex flex-col">
+                        {suggestions.slice(0, 3).map((item) => (
+                          <button key={item.id} type="button" className="bb-ask-next" onClick={() => { setQuery(item.prompt); askInputRef.current?.focus(); }}>
+                            <CornerDownRight className="size-4 shrink-0 text-muted" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 truncate">{item.prompt}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {(askSuggestions?.topics.length || 0) > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Graph topics">
+                          {askSuggestions?.topics.slice(0, 8).map((topic) => (
+                            <button key={topic} type="button" className="bb-chip hover:!text-foreground" onClick={() => { setQuery(topic); askInputRef.current?.focus(); }}>{topic}</button>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  )}
                 </div>
-              </section>
+
+                <div className="bb-ask-dock">{composer}</div>
+              </>
             )}
           </div>
         </div>
-      ) : (
+        );
+      })() : (
       <div className="relative flex-1 overflow-hidden bg-background">
       {error && graphData?.nodes.length ? <div role="alert" className="absolute left-4 right-4 top-4 z-30 rounded-lg border border-warning/30 bg-panel p-3 text-xs text-warning">Graph loading is incomplete. Available nodes are shown. <button className="underline" onClick={reload}>Retry</button></div> : null}
       {error && !graphData?.nodes.length ? (
@@ -1629,13 +1770,13 @@ export function GraphScreen({
           <div className=" absolute left-4 top-3 z-20 flex flex-wrap items-center gap-2 rounded-lg bg-panel/95 px-3 py-2 text-xs shadow-lg ring-1 ring-border/40 backdrop-blur" role="status" aria-label="Focused graph node">
             <Focus className="size-3.5 text-accent" />
             <span className="font-semibold text-foreground">Focused node: {selectedNode.label}</span>
-            <span className="text-[10px] uppercase text-muted">{selectedNode.type}</span>
+            <span className="text-2xs text-muted">{selectedNode.type}</span>
             {graphNodeRecordId(selectedNode) && (
-              <button type="button" className="bb-action px-2 py-0.5 text-[11px]" onClick={() => openNodeDetail(selectedNode.id)}>
+              <button type="button" className="bb-action px-2 py-0.5 text-2xs" onClick={() => openNodeDetail(selectedNode.id)}>
                 Open details
               </button>
             )}
-            <button type="button" className="text-[11px] text-muted hover:text-foreground" onClick={() => { setSelectedId(null); setTargetFocusNode(""); onFocusNodeConsumed?.(); }}>
+            <button type="button" className="text-2xs text-muted hover:text-foreground" onClick={() => { setSelectedId(null); setTargetFocusNode(""); onFocusNodeConsumed?.(); }}>
               Clear focus
             </button>
           </div>
@@ -1657,10 +1798,10 @@ export function GraphScreen({
         {showLegend && (
           <div className="absolute right-4 top-3 z-20 max-h-[calc(100%-1.5rem)] w-72 overflow-y-auto rounded-lg bg-panel/95 p-3 shadow-lg ring-1 ring-border/30 backdrop-blur">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-medium text-foreground">{t("legend")}</span>
-              <button className="text-[10px] text-muted hover:text-foreground" onClick={() => setShowLegend(false)}>X</button>
+              <span className="text-2xs font-medium text-foreground">{t("legend")}</span>
+              <button className="text-2xs text-muted hover:text-foreground" onClick={() => setShowLegend(false)}>X</button>
             </div>
-            <div className="space-y-1 text-[10px]">
+            <div className="space-y-1 text-2xs">
               <div className="mb-1 font-medium text-foreground/80">Shape = ontology type</div>
               {NODE_LEGEND.map(([type, symbol, label]) => (
                 <div key={type} className="flex items-center gap-2">
@@ -1712,6 +1853,8 @@ function formatGraphEta(seconds: number) {
 function formatGraphEtaRange(p50: number, p95?: number | null) {
   const lower = Math.max(0, p50);
   const upper = Math.max(lower, p95 ?? lower);
-  if (upper <= lower) return `About ${formatGraphEta(lower)}`;
-  return `${formatGraphEta(lower)}-${formatGraphEta(upper)} estimated`;
+  const low = formatGraphEta(lower);
+  const high = formatGraphEta(upper);
+  if (low === high) return low === "under a minute" ? "Less than a minute left" : `About ${low} left`;
+  return `${low[0].toUpperCase()}${low.slice(1)} to ${high} left`;
 }

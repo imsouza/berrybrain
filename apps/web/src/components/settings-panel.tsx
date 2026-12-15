@@ -1,5 +1,6 @@
 "use client";
 
+import { serverDate } from "@/lib/dates";
 import {
   createContext,
   useContext,
@@ -9,12 +10,14 @@ import {
   useState,
 } from "react";
 import { LangKind, getLang, t, tf } from "../i18n";
-import { readCsrf } from "./public-site/user-menu";
+import { readCsrf } from "@/lib/csrf";
 import { judgeSelectionIssues } from "../lib/judge-selection";
 import { SettingsLogs } from "./settings-logs";
 import { apiFetch } from "@/contexts/workspace-context";
+import { askConfirmation } from "@/components/ui/ask-user";
 import { useDialog } from "@/lib/use-dialog";
-import { X } from "lucide-react";
+import { Moon, Search, Sun, X } from "lucide-react";
+import { setPerformanceChoice, useLightMode, usePerformanceChoice, type PerformanceChoice } from "@/lib/performance-mode";
 
 type ThemeKind = "light" | "dark";
 
@@ -35,6 +38,11 @@ const SETTINGS_AREAS = [
   "Maintenance",
 ] as const;
 type SettingsArea = (typeof SETTINGS_AREAS)[number];
+const AREA_GROUPS: { label: string; areas: SettingsArea[] }[] = [
+  { label: "Workspace", areas: ["General", "Performance", "Storage & vaults", "Security & data"] },
+  { label: "AI", areas: ["AI & execution", "Main provider", "Agents", "Judge", "HippoRAG", "Embeddings & KB", "Knowledge Graph"] },
+  { label: "System", areas: ["Jobs & Worker", "Monitoring", "Maintenance"] },
+];
 const SettingsFilterContext = createContext<{
   area: SettingsArea;
   query: string;
@@ -43,6 +51,7 @@ const SettingsFilterContext = createContext<{
 const SECTION_AREAS: Record<string, SettingsArea[]> = {
   "Setup assistant": ["General", "Monitoring"],
   Appearance: ["General"],
+  "Performance mode": ["General", "Performance"],
   Font: ["General"],
   Editor: ["General"],
   "Attachment processing": ["General"],
@@ -65,13 +74,8 @@ const SECTION_AREAS: Record<string, SettingsArea[]> = {
   "Danger zone": ["Storage & vaults", "Security & data"],
 };
 
-const THEME_PRESETS: Record<ThemeKind, { bg: string; fg: string; mu: string; pn: string; bd: string }> = {
-  light: { bg: "#FAF8F5", fg: "#1D1B18", mu: "#5C5C5C", pn: "#FFFFFF", bd: "#E4E0D8" },
-  dark: { bg: "#121212", fg: "#E8E8E8", mu: "#B5AFA7", pn: "#1D1B19", bd: "#393530" },
-};
-
 const UI_FONTS: Record<string, string> = {
-  inter: '"Inter", ui-sans-serif, system-ui, sans-serif',
+  inter: 'var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif',
   system: "ui-sans-serif, system-ui, -apple-system, sans-serif",
 };
 
@@ -333,29 +337,23 @@ function loadSettings(): Settings {
 
 function applyTheme(s: Settings) {
   const r = document.documentElement;
-  const p = THEME_PRESETS[s.theme] || THEME_PRESETS.light;
-  r.setAttribute("data-theme", s.theme);
-  r.style.setProperty("--color-background", p.bg);
-  r.style.setProperty("--color-foreground", p.fg);
-  r.style.setProperty("--color-muted", p.mu);
-  r.style.setProperty("--color-panel", p.pn);
-  r.style.setProperty("--color-border", p.bd);
-  r.style.setProperty("--color-accent", "#CC4168");
-  r.style.setProperty("--color-accent-hover", s.theme === "dark" ? "#E67592" : "#B33654");
-  r.style.setProperty("--color-accent-soft", s.theme === "dark" ? "#422631" : "#E8D5DA");
-  r.style.setProperty("--color-brand-green", "#96B55C");
-  r.style.setProperty("--color-brand-red", "#CC4168");
-  r.style.setProperty("--color-danger", "#CC4168");
-  r.style.setProperty("--font-ui", UI_FONTS[s.ui_font] || UI_FONTS.inter);
-  r.style.setProperty("--font-editor", EDITOR_FONTS[s.editor_font] || EDITOR_FONTS.mono);
-  document.body.style.fontSize = `${s.font_size}px`;
-  document.body.style.fontFamily = "var(--font-ui)";
-  document.documentElement.lang = "en";
+  r.setAttribute("data-theme", s.theme === "dark" ? "dark" : "light");
+  // Older versions wrote every color on the page itself; the theme styles own them now.
+  for (const name of ["background", "foreground", "muted", "panel", "border", "accent", "accent-hover", "accent-soft", "brand-green", "brand-red", "danger"]) {
+    r.style.removeProperty(`--color-${name}`);
+  }
+  if (s.ui_font === "system") r.style.setProperty("--font-ui", UI_FONTS.system);
+  else r.style.removeProperty("--font-ui");
+  if (s.editor_font === "sans") r.style.setProperty("--font-editor", EDITOR_FONTS.sans);
+  else r.style.removeProperty("--font-editor");
+  // The whole interface is measured in rem: the size of the root scales all of it.
+  const size = Number(s.font_size);
+  r.style.fontSize = size >= 11 && size <= 24 && size !== 15 ? `${(size / 15) * 100}%` : "";
+  document.body.style.removeProperty("font-size");
+  document.body.style.removeProperty("font-family");
+  r.lang = "en";
 }
 
-export function initTheme() {
-  applyTheme(loadSettings());
-}
 export { getLang, t };
 
 const SETTING_KEYS: (keyof Settings)[] = [
@@ -794,9 +792,11 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
     const label = resetSettings
       ? "DELETE EVERYTHING and reset Settings to defaults"
       : "DELETE EVERYTHING but keep current Settings";
-    const confirmed = window.confirm(
-      `${label}?\n\nThis deletes notes, graph, embeddings, insights, jobs, notifications and vault files. This cannot be undone.`,
-    );
+    const confirmed = await askConfirmation({
+      title: `${label}?`,
+      text: "This deletes notes, graph, embeddings, insights, jobs, notifications and vault files. This cannot be undone.",
+      action: "Delete everything", cancel: "Keep my data", danger: true,
+    });
     if (!confirmed) return;
     setSaveStatus("Wiping BerryBrain data...");
     const response = await apiFetch(`${apiUrl}/api/v1/settings/danger/wipe`, {
@@ -826,7 +826,11 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
       "validate-graph": "Validate graph consistency",
       "reindex-knowledge-base": "Reindex knowledge base",
     };
-    const confirmed = window.confirm(`${labels[action]}?\n\nThis does not delete note files. It may queue processing jobs and update graph/insight metadata.`);
+    const confirmed = await askConfirmation({
+      title: `${labels[action]}?`,
+      text: "This does not delete note files. It may queue processing jobs and update graph and insight metadata.",
+      action: "Start",
+    });
     if (!confirmed) return;
     setMaintenanceStatus(`${labels[action]} running...`);
     try {
@@ -863,9 +867,11 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
       return;
     }
     const summary = preview.clusterPreview || {};
-    const confirmed = window.confirm(
-      `Prepare semantic graph?\n\n${summary.nodeCount || 0} nodes inspected, ${summary.clusterCount || 0} clusters proposed, ${summary.unresolvedCount || 0} unresolved. Processing is bounded to 100 items per run.`,
-    );
+    const confirmed = await askConfirmation({
+      title: "Prepare semantic graph?",
+      text: `${summary.nodeCount || 0} nodes inspected, ${summary.clusterCount || 0} clusters proposed, ${summary.unresolvedCount || 0} unresolved. Processing is bounded to 100 items per run.`,
+      action: "Prepare",
+    });
     if (!confirmed) {
       setMaintenanceStatus("Semantic graph preparation cancelled after dry run.");
       return;
@@ -917,63 +923,61 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
     );
   }
 
-  function requestClose() {
-    if (
-      dirtyAreas.size > 0 &&
-      !window.confirm("Discard unsaved settings changes?")
-    ) {
-      return;
-    }
+  async function requestClose() {
+    if (dirtyAreas.size > 0 && !await askConfirmation({
+      title: "Discard unsaved settings changes?", action: "Discard changes", cancel: "Keep editing", danger: true,
+    })) return;
     onClose();
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-8">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={requestClose} />
-      <div ref={dialogRef} className="bb-card bb-card--elevated relative z-50 flex max-h-[calc(100dvh-4rem)] w-full max-w-[94vw] flex-col overflow-hidden text-foreground outline-none sm:w-[860px]" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
-        <div className="flex items-center justify-between border-b border-border/45 px-6 py-4">
+    <div className="bb-overlay" onPointerDown={(event) => { if (event.target === event.currentTarget) void requestClose(); }}>
+      <div ref={dialogRef} className="bb-dialog bb-dialog--xl text-foreground outline-none" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
+        <div className="bb-dialog__head border-b border-border">
           <div>
-            <h2 className="text-base font-semibold tracking-tight">Settings</h2>
-            <p className="mt-0.5 text-xs text-muted-soft">Configure appearance, editor, AI providers, and saving behavior.</p>
+            <h2 className="bb-dialog__title">Settings</h2>
+            <p className="mt-1 text-sm text-muted">Appearance, AI providers, agents, and how BerryBrain runs on this computer.</p>
           </div>
-          <button type="button" className="bb-icon-button" onClick={requestClose} aria-label="Close settings"><X className="size-4" aria-hidden="true" /></button>
+          <button type="button" className="bb-icon-button" onClick={requestClose} aria-label="Close settings"><X className="size-[1.125rem]" aria-hidden="true" /></button>
         </div>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden sm:grid-cols-[13rem_minmax(0,1fr)]">
-          <nav className="overflow-y-auto border-b border-border bg-background/50 p-3 sm:border-b-0 sm:border-r" aria-label="Settings sections">
-            <input
-              type="search"
-              value={settingsQuery}
-              onChange={(event) => setSettingsQuery(event.target.value)}
-              placeholder="Search settings"
-              className="mb-3 w-full rounded-md border border-border bg-panel px-3 py-2 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-1">
-              {SETTINGS_AREAS.map((area) => (
-                <button
-                  type="button"
-                  key={area}
-                  onClick={() => setActiveArea(area)}
-                  className={`flex min-h-9 items-center justify-between rounded-md px-2.5 py-2 text-left text-xs ${
-                    activeArea === area
-                      ? "bg-accent-soft font-semibold text-foreground"
-                      : "text-muted hover:bg-surface hover:text-foreground"
-                  }`}
-                >
-                  <span>{area}</span>
-                  {dirtyAreas.has(area) && (
-                    <span className="text-accent" aria-label="Unsaved changes">
-                      •
-                    </span>
-                  )}
-                </button>
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden sm:grid-cols-[15rem_minmax(0,1fr)]">
+          <nav className="overflow-y-auto border-b border-border bg-surface/50 p-3 sm:border-b-0 sm:border-r" aria-label="Settings sections">
+            <label className="bb-field mb-3 flex items-center gap-2 !px-2.5">
+              <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />
+              <input
+                type="search"
+                value={settingsQuery}
+                onChange={(event) => setSettingsQuery(event.target.value)}
+                placeholder="Search settings"
+                aria-label="Search settings"
+                className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none focus-visible:outline-none"
+              />
+            </label>
+            <div className="flex gap-1 overflow-x-auto pb-1 sm:block sm:space-y-4 sm:overflow-visible sm:pb-0">
+              {AREA_GROUPS.map((group) => (
+                <div key={group.label} className="flex shrink-0 gap-1 sm:block sm:space-y-0.5">
+                  <p className="hidden px-2.5 pb-1 text-xs font-medium text-muted-soft sm:block">{group.label}</p>
+                  {group.areas.map((area) => (
+                    <button
+                      type="button"
+                      key={area}
+                      onClick={() => setActiveArea(area)}
+                      aria-current={activeArea === area ? "page" : undefined}
+                      className="bb-nav-item !min-h-8 !w-auto shrink-0 !px-2.5 !text-[0.8125rem] sm:!w-full"
+                    >
+                      <span className="flex-1 text-left">{area}</span>
+                      {dirtyAreas.has(area) && <span className="bb-dot" style={{ color: "var(--color-accent)" }} aria-label="Unsaved changes" />}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>
           </nav>
           <SettingsFilterContext.Provider
             value={{ area: activeArea, query: settingsQuery }}
           >
-          <div className="min-h-0 space-y-1 overflow-y-auto overscroll-contain px-5 py-3">
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-6 py-2">
           <Section title="Setup assistant" description="Start here when Ask, graph AI, or automatic processing does not behave as expected.">
             <div className="grid gap-2 sm:grid-cols-2">
               {setupItems.map((item) => (
@@ -987,16 +991,21 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
             <Field label="Display name" description="Used in the Home greeting.">
               <TextInput value={s.display_name} onChange={(value) => update("display_name", value)} placeholder="Your name" />
             </Field>
-            <Field label="Theme" description="Current visual mode.">
-              <Select value={s.theme} onChange={(value) => update("theme", value as ThemeKind)}>
-                <option value="">Select a theme</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </Select>
-            </Field>
+            <div className="block min-w-0">
+              <span className="block text-sm font-medium text-foreground">Theme</span>
+              <span className="mb-2 mt-0.5 block text-xs leading-5 text-muted">Light or dark. You see it at once; Save keeps it.</span>
+              <div className="bb-segmented" role="group" aria-label="Theme">
+                <button type="button" aria-pressed={s.theme !== "dark"} onClick={() => update("theme", "light" as ThemeKind)}><Sun className="size-4" aria-hidden="true" />Light</button>
+                <button type="button" aria-pressed={s.theme === "dark"} onClick={() => update("theme", "dark" as ThemeKind)}><Moon className="size-4" aria-hidden="true" />Dark</button>
+              </div>
+            </div>
             <Field label="Language" description="The application UI is English-only. User notes keep their original language.">
               <ReadOnlyValue value="English" />
             </Field>
+          </Section>
+
+          <Section title="Performance mode" description="A lighter interface for computers that cannot keep up: no animations, no blur, and fewer live updates. It belongs to this device and applies at once.">
+            <PerformanceModeChoice />
           </Section>
 
           <Section title="Font" description="Readable text across the application.">
@@ -1059,7 +1068,7 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
             <div className="space-y-3 rounded-xl border border-border bg-panel p-3.5">
               <div>
                 <p className="text-xs font-semibold text-foreground">Quick API Key & Auto Config (100% Automatic)</p>
-                <p className="mt-0.5 text-[11px] leading-4 text-muted">
+                <p className="mt-0.5 text-2xs leading-4 text-muted">
                   Paste only your API key and click Auto Config. BerryBrain automatically detects the provider, selects the best predefined models for Main, Embeddings, Judge, and HippoRAG, runs the compatibility test, and saves the configuration.
                 </p>
               </div>
@@ -1103,7 +1112,7 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
               )}
               {autoConfigProgress > 0 && (
                 <div className="space-y-1.5 rounded-lg border border-border bg-background p-2.5">
-                  <div className="flex items-center justify-between text-[11px] font-medium text-foreground">
+                  <div className="flex items-center justify-between text-2xs font-medium text-foreground">
                     <span>{autoConfigPhase || "Testing configuration..."}</span>
                     <span>{autoConfigProgress}%</span>
                   </div>
@@ -1306,7 +1315,7 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
               >
                 Apply provider defaults
               </button>
-              <span className="text-[11px] text-muted">
+              <span className="text-2xs text-muted">
                 {judgeModels.length} available models · generator excluded: {generatorModel || "not configured"}
               </span>
             </div>
@@ -1424,15 +1433,15 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-medium">{t("healthStatus")}:</span>
-                  <span className={`rounded-lg px-2 py-0.5 text-[11px] font-medium ring-1 ${diagnostics.status === "ok" ? "bg-success/15 text-foreground ring-success/40" : diagnostics.status === "degraded" ? "bg-warning/15 text-foreground ring-warning/40" : "bg-danger/10 text-danger ring-danger/20"}`}>{diagnostics.status}</span>
+                  <span className={`rounded-lg px-2 py-0.5 text-2xs font-medium ring-1 ${diagnostics.status === "ok" ? "bg-success/15 text-foreground ring-success/40" : diagnostics.status === "degraded" ? "bg-warning/15 text-foreground ring-warning/40" : "bg-danger/10 text-danger ring-danger/20"}`}>{diagnostics.status}</span>
                 </div>
                 {diagnostics.staleRunning.length > 0 ? (
                   <div>
                     <p className="text-xs font-medium text-foreground">{t("stuckJobs")} ({diagnostics.staleRunning.length})</p>
                     <ul className="mt-1 space-y-1">
                       {diagnostics.staleRunning.slice(0, 10).map((j) => (
-                        <li key={j.id} className="rounded-lg bg-surface px-2 py-1 text-[11px] text-muted ring-1 ring-border/30">
-                          {j.type} — {String(j.id).slice(0, 8)}… {j.started_at ? `since ${new Date(j.started_at).toLocaleTimeString()}` : ""}
+                        <li key={j.id} className="rounded-lg bg-surface px-2 py-1 text-2xs text-muted ring-1 ring-border/30">
+                          {j.type} — {String(j.id).slice(0, 8)}… {j.started_at ? `since ${serverDate(j.started_at)?.toLocaleTimeString()}` : ""}
                         </li>
                       ))}
                     </ul>
@@ -1463,13 +1472,13 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
           </SettingsFilterContext.Provider>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-6 py-3">
-          <p className="text-xs text-muted" role="status">{settingsLoading ? "Loading settings..." : saveStatus}</p>
+        <div className="bb-dialog__foot justify-between">
+          <p className="text-sm text-muted" role="status">{settingsLoading ? "Loading settings..." : saveStatus || (dirtyAreas.size ? `Unsaved changes in ${[...dirtyAreas].join(", ")}` : "")}</p>
           <div className="flex gap-2">
-          <button className="bb-action h-9 px-4 text-xs font-medium" onClick={requestClose}>Cancel</button>
-          <button className="bb-action h-9 px-4 text-xs font-medium" onClick={save} disabled={saving || settingsLoading}>
-            {saving ? "Saving..." : "Save"}
-          </button>
+            <button type="button" className="bb-action bb-action--quiet px-4 text-sm" onClick={requestClose}>Cancel</button>
+            <button type="button" className="bb-action bb-action--primary px-5 text-sm font-semibold" onClick={save} disabled={saving || settingsLoading}>
+              {saving ? "Saving..." : "Save"}
+            </button>
           </div>
         </div>
       </div>
@@ -1477,22 +1486,47 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
   );
 }
 
+const PERFORMANCE_CHOICES: { value: PerformanceChoice; label: string; text: string }[] = [
+  { value: "auto", label: "Automatic", text: "Turns on by itself when this device draws fewer than 30 pictures each second." },
+  { value: "on", label: "Always on", text: "The light interface, always." },
+  { value: "off", label: "Off", text: "All animations and effects, always." },
+];
+
+function PerformanceModeChoice() {
+  const choice = usePerformanceChoice();
+  const light = useLightMode();
+  return (
+    <div>
+      <div className="bb-segmented" role="group" aria-label="Performance mode">
+        {PERFORMANCE_CHOICES.map((item) => (
+          <button key={item.value} type="button" aria-pressed={choice === item.value} onClick={() => setPerformanceChoice(item.value)}>{item.label}</button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs leading-5 text-muted">{PERFORMANCE_CHOICES.find((item) => item.value === choice)?.text}</p>
+      <p className="mt-3 flex items-center gap-2 text-sm">
+        <span className="bb-dot" style={{ color: light ? "var(--color-warning)" : "var(--color-success)" }} aria-hidden="true" />
+        {light
+          ? choice === "auto" ? "Active: this device was measured as slow." : "Active: the interface is drawn without movement."
+          : "Not active: the interface has all its effects."}
+      </p>
+    </div>
+  );
+}
+
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   const { area, query } = useContext(SettingsFilterContext);
   const areas = SECTION_AREAS[title] || ["General"];
+  if (!areas.includes(area)) return null;
+  // The text of a section is read only for a search: it walks all its fields.
   const normalizedQuery = query.trim().toLowerCase();
-  const searchable = `${title} ${description} ${reactNodeText(children)}`.toLowerCase();
-  if (
-    !areas.includes(area) ||
-    (normalizedQuery && !searchable.includes(normalizedQuery))
-  ) {
+  if (normalizedQuery && !`${title} ${description} ${reactNodeText(children)}`.toLowerCase().includes(normalizedQuery)) {
     return null;
   }
   return (
-    <section className="border-b border-border py-4 last:border-b-0">
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      <p className="mt-1 text-xs text-muted-soft">{description}</p>
-      <div className="mt-4 space-y-3">{children}</div>
+    <section className="border-b border-border py-6 last:border-b-0">
+      <h3 className="text-[0.9375rem] font-semibold text-foreground">{title}</h3>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">{description}</p>
+      <div className="mt-4 space-y-4">{children}</div>
     </section>
   );
 }
@@ -1509,14 +1543,15 @@ function reactNodeText(node: React.ReactNode): string {
 
 function SetupStep({ title, ready, detail }: { title: string; ready: boolean; detail: string }) {
   return (
-    <div className="rounded-lg border border-border/60 bg-panel px-3 py-2">
+    <div className="rounded-[var(--radius-control)] bg-surface px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-foreground">{title}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${ready ? "bg-success/15 text-foreground" : "bg-warning/15 text-foreground"}`}>
+        <span className="text-sm font-medium text-foreground">{title}</span>
+        <span className="flex items-center gap-1.5 text-xs text-muted">
+          <span className="bb-dot" style={{ color: ready ? "var(--color-success)" : "var(--color-warning)" }} aria-hidden="true" />
           {ready ? "Ready" : "Needs setup"}
         </span>
       </div>
-      <p className="mt-1 text-[11px] leading-4 text-muted-soft">{detail}</p>
+      <p className="mt-1 text-xs leading-5 text-muted">{detail}</p>
     </div>
   );
 }
@@ -1524,8 +1559,8 @@ function SetupStep({ title, ready, detail }: { title: string; ready: boolean; de
 function Field({ label, description, children }: { label: string; description?: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0">
-      <span className="block text-xs font-medium text-foreground">{label}</span>
-      {description && <span className="mb-1.5 mt-0.5 block break-words text-[11px] leading-4 text-muted-soft">{description}</span>}
+      <span className="block text-sm font-medium text-foreground">{label}</span>
+      {description && <span className="mb-2 mt-0.5 block break-words text-xs leading-5 text-muted">{description}</span>}
       {children}
     </label>
   );
@@ -1535,7 +1570,7 @@ function TextInput({ value, onChange, placeholder, type = "text" }: { value: str
   return (
     <input
       type={type}
-      className="h-9 w-full rounded-xl border border-border bg-panel px-3 text-sm text-foreground outline-none placeholder:text-muted-soft focus:border-accent"
+      className="bb-field placeholder:text-muted-soft"
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
@@ -1546,7 +1581,7 @@ function TextInput({ value, onChange, placeholder, type = "text" }: { value: str
 function Select({ value, onChange, children }: { value: string; onChange: (value: string) => void; children: React.ReactNode }) {
   return (
     <select
-      className="h-9 w-full rounded-xl border border-border bg-panel px-3 text-sm text-foreground outline-none focus:border-accent"
+      className="bb-field"
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
@@ -1569,7 +1604,7 @@ function Range({ value, min, max, onChange }: { value: string; min: string; max:
 }
 
 function ReadOnlyValue({ value }: { value: string }) {
-  return <div className="rounded-xl bg-panel px-3 py-2 text-sm text-foreground ring-1 ring-border/45">{value}</div>;
+  return <div className="rounded-[var(--radius-control)] bg-surface px-3 py-2.5 text-sm text-foreground">{value}</div>;
 }
 
 function ActiveModelStack({ configuration }: { configuration: ActiveAiConfiguration | null }) {
@@ -1628,21 +1663,21 @@ function ProviderConnectionStatus({ status, loading }: { status: AiProviderStatu
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className={`text-xs font-semibold ${current.tone}`}>{current.title}</p>
-          <p className="mt-1 text-[11px] leading-4 text-muted">{current.description}</p>
+          <p className="mt-1 text-2xs leading-4 text-muted">{current.description}</p>
         </div>
         <div className="flex flex-col items-end gap-0.5">
-          {status.lastTestLatencyMs ? <span className="text-[10px] tabular-nums text-muted">{status.lastTestLatencyMs} ms</span> : null}
-          {status.lastTestAt ? <span className="text-[10px] tabular-nums text-muted-soft">{new Date(status.lastTestAt).toLocaleString()}</span> : null}
+          {status.lastTestLatencyMs ? <span className="text-2xs tabular-nums text-muted">{status.lastTestLatencyMs} ms</span> : null}
+          {status.lastTestAt ? <span className="text-2xs tabular-nums text-muted-soft">{serverDate(status.lastTestAt)?.toLocaleString()}</span> : null}
         </div>
       </div>
-      <div className="mt-3 grid gap-1 text-[10px] text-muted sm:grid-cols-2">{checks.map((check) => <span key={check}>{check}</span>)}</div>
+      <div className="mt-3 grid gap-1 text-2xs text-muted sm:grid-cols-2">{checks.map((check) => <span key={check}>{check}</span>)}</div>
     </div>
   );
 }
 
 function MaintenanceButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <button className="bb-action h-9 px-3 text-xs font-medium" onClick={onClick}>
+    <button type="button" className="bb-action justify-start px-3 text-sm" onClick={onClick}>
       {children}
     </button>
   );
@@ -1650,7 +1685,7 @@ function MaintenanceButton({ children, onClick }: { children: React.ReactNode; o
 
 function DangerButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
   return (
-    <button className="bb-action bb-action--danger h-9 px-3 text-xs font-medium" onClick={onClick}>
+    <button type="button" className="bb-action bb-action--danger justify-start px-3 text-sm" onClick={onClick}>
       {children}
     </button>
   );

@@ -384,14 +384,14 @@ export function AskNotePlan({ answer, question, references = [], apiUrl, resumeP
                     <strong className="font-semibold text-foreground">Step {index + 1}:</strong>{" "}
                     {step.id === "create_vault" ? `Create named vault "${plan.arguments.newVaultName}"` : `Save draft note "${plan.arguments.title}"`}
                   </span>
-                  <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${step.status === "completed" ? "bg-accent-soft text-accent" : "bg-panel text-muted"}`}>
+                  <span className={`rounded px-1.5 py-0.5 text-2xs font-medium ${step.status === "completed" ? "bg-accent-soft text-accent" : "bg-panel text-muted"}`}>
                     {step.status}
                   </span>
                 </li>
               ))}
             </ol>
           )}
-          <p className="mb-1 text-[11px] text-muted">Original approved preview</p>
+          <p className="mb-1 text-2xs text-muted">Original approved preview</p>
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-surface p-3 text-xs">{plan.arguments.content}</pre>
           {["completed", "partial"].includes(plan.status) && plan.resultPath ? (
             <div className="mt-3 space-y-3">
@@ -401,7 +401,7 @@ export function AskNotePlan({ answer, question, references = [], apiUrl, resumeP
                 <div className="rounded-lg border border-border bg-surface p-3 text-xs">
                   <p className="text-muted">Saved as an unreviewed draft. Ask will not cite it or process it into the graph until you review and release it.</p>
                   <button className="bb-action mt-2 px-2 py-1 text-xs" disabled={busy} onClick={() => void refreshDraft()}>Refresh draft</button>
-                  {savedDraft ? <><p className="mt-2 text-[11px] text-muted">Current saved content — review this exact version</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-panel p-3 text-xs">{savedDraft.content}</pre></> : <p className="mt-2 text-muted">Loading saved draft...</p>}
+                  {savedDraft ? <><p className="mt-2 text-2xs text-muted">Current saved content — review this exact version</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-panel p-3 text-xs">{savedDraft.content}</pre></> : <p className="mt-2 text-muted">Loading saved draft...</p>}
                   <label className="mt-2 flex items-start gap-2"><input type="checkbox" disabled={!savedDraft} checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />I reviewed the claims and source links in this note.</label>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <button className="bb-action bb-action--primary px-3 py-1.5 text-xs" disabled={busy || !reviewed || !savedDraft} onClick={() => void releaseDraft()}>{busy ? "Releasing..." : "Release to graph and Ask"}</button>
@@ -433,7 +433,7 @@ export function AskNotePlan({ answer, question, references = [], apiUrl, resumeP
               {!plan.recoveryPath && plan.orphanPath && <div className="rounded-lg border border-border bg-surface p-3">
                 <p className="text-muted">The file differs from the approved preview. Review its current content before attaching it as an uncitable draft; nothing will be overwritten.</p>
                 <a className="mt-2 block text-accent underline" href={appPath(`/brain?note=${encodeURIComponent(plan.orphanPath)}`)}>Open changed saved file</a>
-                {orphanDraft ? <><p className="mt-2 text-[11px] text-muted">Current saved content</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-panel p-3 text-xs">{orphanDraft.content}</pre></> : <p className="mt-2 text-muted">Loading current file...</p>}
+                {orphanDraft ? <><p className="mt-2 text-2xs text-muted">Current saved content</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-panel p-3 text-xs">{orphanDraft.content}</pre></> : <p className="mt-2 text-muted">Loading current file...</p>}
                 <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={orphanReviewed} disabled={!orphanDraft} onChange={(event) => setOrphanReviewed(event.target.checked)} />I reviewed this exact saved file before recovery.</label>
                 <button className="bb-action mt-2 px-3 py-1.5" disabled={busy || !orphanDraft || !orphanReviewed} onClick={() => void recoverSavedFile()}>{busy ? "Recovering..." : "Attach changed file as draft"}</button>
               </div>}
@@ -468,9 +468,9 @@ export function AskNotePlan({ answer, question, references = [], apiUrl, resumeP
             {destination === "existing_vault" && <label className="text-xs">Named vault<select className="mt-1 w-full rounded-lg border border-border bg-surface p-2 text-sm" value={existingVaultId} onChange={(event) => { setExistingVaultId(event.target.value); setRequestKey(null); }}>{vaults.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
             {destination === "new_vault" && <label className="text-xs">New vault name<input className="mt-1 w-full rounded-lg border border-border bg-surface p-2 text-sm" maxLength={160} value={newVaultName} onChange={(event) => { setNewVaultName(event.target.value); setRequestKey(null); }} /></label>}
           </div>
-          {destination === "new_vault" && <p className="mt-2 text-[11px] text-muted">A new Markdown directory and stable vault identity will be created inside this shared installation. This does not isolate access between users.</p>}
+          {destination === "new_vault" && <p className="mt-2 text-2xs text-muted">A new Markdown directory and stable vault identity will be created inside this shared installation. This does not isolate access between users.</p>}
           <label className="mt-3 block text-xs">Markdown draft<textarea className="mt-1 min-h-48 w-full rounded-lg border border-border bg-surface p-3 font-mono text-xs" value={content} onChange={(event) => { setContent(event.target.value); setRequestKey(null); }} /></label>
-          <p className="mt-1 text-[11px] text-muted">The first Markdown heading controls the title shown inside BerryBrain.</p>
+          <p className="mt-1 text-2xs text-muted">The first Markdown heading controls the title shown inside BerryBrain.</p>
           <button className="bb-action bb-action--primary mt-3 px-3 py-1.5 text-xs" disabled={busy || !title.trim() || !content.trim() || (destination === "new_vault" && !newVaultName.trim()) || (destination === "existing_vault" && !existingVaultId)} onClick={() => void propose()}>{busy ? "Preparing..." : "Review exact preview"}</button>
         </>
       )}

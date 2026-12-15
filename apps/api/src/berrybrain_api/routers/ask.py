@@ -313,24 +313,25 @@ def _graph_context_suggestions(
         "study_path": 'Which concepts form the study path "{label}", and in what order?',
         "topic": 'Which nodes contribute most to the topic "{label}"?',
     }
-    for node in ranked_nodes:
+
+    # One kind of question for each node in turn: a list of the same template with
+    # other names asks nothing new. The other kinds follow for the same nodes.
+    def node_prompts(node: GraphNodeRecord) -> list[str]:
         label = display_label(node.label)
-        add(
+        return [
             type_prompts.get(
                 node.type,
                 'What evidence and relationships define "{label}"?',
             ).format(label=label),
-            node.label,
-            [node.id],
-        )
-
-    for node in ranked_nodes:
-        label = display_label(node.label)
-        add(
             f'How does "{label}" connect to other knowledge in this graph?',
-            node.label,
-            [node.id],
-        )
+            f'What remains uncertain or incomplete about "{label}" in the current graph?',
+            f'What recorded evidence supports the graph item "{label}"?',
+        ]
+
+    for turn in range(4):
+        for index, node in enumerate(ranked_nodes):
+            prompts = node_prompts(node)
+            add(prompts[(index + turn) % len(prompts)], node.label, [node.id])
 
     for node in ranked_nodes:
         label = display_label(node.label)

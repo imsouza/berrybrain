@@ -1,5 +1,6 @@
 "use client";
 
+import packageMetadata from "../../../package.json";
 import { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -976,9 +977,9 @@ Editor modes: **Edit**, **Preview**, **Split**.`,
 
 ### Forgot the owner password
 
-If SMTP is configured, choose **Forgot password** on the Login page and use the one-time code
-sent to the configured owner email. If SMTP is not configured, reset the password locally on
-the host without placing it in shell history:
+The owner password is reset on the host, never by email: the API refuses a self-service reset
+for the owner account, so a stolen mailbox cannot take over the instance. Reset it without
+placing it in shell history:
 
 \`\`\`bash
 read -s SEED_ADMIN_PASSWORD
@@ -1459,7 +1460,7 @@ function CodeBlockWithCopy({ children, className }: { children?: React.ReactNode
           setTimeout(() => setCopied(false), 1800);
         }}
         aria-label="Copy code snippet"
-        className="bb-action absolute right-2.5 top-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-muted opacity-90 hover:text-foreground"
+        className="bb-action absolute right-2.5 top-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 text-2xs font-medium text-muted opacity-90 hover:text-foreground"
       >
         {copied ? <Check className="size-3.5 text-accent" /> : <Copy className="size-3.5" />}
         {copied ? "Copied" : "Copy"}
@@ -1565,7 +1566,7 @@ function DocsContent() {
             <div className="flex flex-wrap items-center gap-3">
               <span className="bb-landing-eyebrow inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold">
                 <Sparkles className="size-3.5 text-accent" />
-                Documentation · v1.5.3
+                Documentation · v{packageMetadata.version}
               </span>
               <a
                 href="https://doi.org/10.5281/zenodo.24058185"
@@ -1696,7 +1697,7 @@ function DocsContent() {
                   if (items.length === 0) return null;
                   return (
                     <div key={category} className="mb-7 last:mb-0">
-                      <div className="text-[11px] font-semibold uppercase text-muted">{category}</div>
+                      <div className="text-2xs font-semibold text-muted">{category}</div>
                       <ul className="relative mt-2.5 space-y-1.5 border-l-2 border-border text-xs">
                         {items.map((s) => {
                           const isCurrent = active === s.id;
@@ -1728,7 +1729,7 @@ function DocsContent() {
                 })}
                 {filteredFaqItems.length > 0 && (
                   <div className="mb-7 last:mb-0">
-                    <div className="text-[11px] font-semibold uppercase text-muted">FAQ</div>
+                    <div className="text-2xs font-semibold text-muted">FAQ</div>
                     <ul className="relative mt-2.5 space-y-1.5 border-l-2 border-border text-xs">
                       <li className="relative">
                         <span
@@ -1780,7 +1781,7 @@ function DocsContent() {
                   {filteredSections.map((s) => (
                     <section key={s.id} id={s.id} className="scroll-mt-28 py-14 first:pt-0">
                       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
+                        <span className="font-mono text-xs font-semibold text-muted">
                           {s.category}
                         </span>
                         <a
@@ -1813,7 +1814,7 @@ function DocsContent() {
                   {filteredFaqItems.length > 0 && (
                     <section id="faq" className="scroll-mt-28 py-14">
                       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold uppercase tracking-wider text-muted">
+                        <span className="font-mono text-xs font-semibold text-muted">
                           Help &amp; Architecture FAQ
                         </span>
                         <a
@@ -1865,7 +1866,7 @@ function DocsContent() {
                                 className="flex w-full items-start justify-between gap-6 text-left text-foreground"
                               >
                                 <div className="flex flex-col gap-1">
-                                  <span className="font-mono text-xs uppercase text-muted">{item.category}</span>
+                                  <span className="font-mono text-xs text-muted">{item.category}</span>
                                   <span className="text-base font-semibold sm:text-lg">{item.q}</span>
                                 </div>
                                 <ChevronDown
@@ -2032,7 +2033,7 @@ function FaqContent() {
                 className="flex w-full items-start justify-between gap-6 text-left text-foreground"
               >
                 <div className="flex flex-col gap-1.5">
-                  <span className="font-mono text-xs uppercase text-muted">{item.category}</span>
+                  <span className="font-mono text-xs text-muted">{item.category}</span>
                   <span className="text-lg font-semibold">{item.q}</span>
                 </div>
                 <ChevronDown

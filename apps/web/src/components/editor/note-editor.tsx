@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentsAtWork } from "@/components/agents/agents-at-work";
+import { askConfirmation } from "@/components/ui/ask-user";
 import { useWorkspace, apiFetch } from "@/contexts/workspace-context";
 import { pollResource } from "@/lib/poll-resource";
 import type { EditorSelectionContext } from "../ask-editor-diff-plan";
@@ -10,38 +12,7 @@ const MarkdownPreview = dynamic(() => import("./markdown-preview").then(module =
 import { useState, useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@/i18n";
-import {
-  ArrowLeft,
-  Bold,
-  CheckSquare,
-  Code,
-  Download,
-  FileCode2,
-  Focus,
-  Heading2,
-  Image as ImageIcon,
-  IndentDecrease,
-  IndentIncrease,
-  Italic,
-  Link,
-  List,
-  ListOrdered,
-  MoreVertical,
-  Paperclip,
-  PanelRight,
-  Pencil,
-  Pilcrow,
-  Quote,
-  Redo2,
-  Replace,
-  Search,
-  Sparkles,
-  Strikethrough,
-  Table,
-  Trash2,
-  Undo2,
-  WrapText,
-} from "lucide-react";
+import { ArrowLeft, Bold, CheckSquare, Code, Download, Focus, Heading2, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, MoreVertical, Paperclip, PanelRight, Pencil, Quote, Redo2, Replace, Search, Sparkles, Strikethrough, Table, Trash2, Undo2, WrapText, SquareCode, Workflow, Sigma, SeparatorHorizontal } from "lucide-react";
 
 type AttachmentItem = {
   id: number;
@@ -213,7 +184,7 @@ export function NoteEditor({
     }
     const rect = menuButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = 176;
+    const width = 208;
     setMenuPosition({
       top: rect.bottom + 6,
       left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
@@ -528,24 +499,35 @@ export function NoteEditor({
 
   return (
     <>
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border/50 bg-panel px-3 py-2 lg:h-12 lg:flex-nowrap lg:px-5 lg:py-0">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <button className="bb-icon-button shrink-0" onClick={w.closeNote} aria-label={t("goBack")}>
-            <ArrowLeft className="size-4" />
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2 lg:flex-nowrap lg:px-5">
+        <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
+          <button type="button" className="bb-icon-button shrink-0" onClick={w.closeNote} aria-label={t("goBack")}>
+            <ArrowLeft className="size-4" aria-hidden="true" />
           </button>
-          <h1 className="truncate text-sm font-medium min-w-0">{w.active.title}</h1>
-          <span className={`shrink-0 text-[10px] ${w.autosave === "saving" ? "text-accent animate-pulse-soft" : w.autosave === "conflict" ? "text-danger" : w.autosave === "unsaved" ? "text-muted-soft" : "text-success"}`}>
+          <h1 className="min-w-0 truncate text-[0.9375rem] font-semibold">{w.active.title}</h1>
+          <span className={`flex shrink-0 items-center gap-1.5 text-xs ${w.autosave === "conflict" ? "text-danger" : "text-muted"}`} role="status">
+            <span
+              className={`bb-dot ${w.autosave === "saving" ? "bb-dot--live" : ""}`}
+              style={{ color: w.autosave === "saving" ? "var(--color-accent)" : w.autosave === "conflict" ? "var(--color-danger)" : w.autosave === "unsaved" ? "var(--color-warning)" : "var(--color-success)" }}
+              aria-hidden="true"
+            />
             {w.autosave === "saving" ? t("saving") : w.autosave === "conflict" ? "Conflict" : w.autosave === "unsaved" ? t("notSaved") : t("saved")}
           </span>
         </div>
 
-        <div className="flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto">
-          {onOpenAsk && <button className="bb-action inline-flex h-8 items-center gap-1.5 px-2.5 text-xs" onClick={() => onOpenAsk(captureSelection())} aria-label="Ask BerryBrain about this note" title="Open Ask beside this note; unsaved text is not sent automatically"><Sparkles className="size-3.5" />Ask BerryBrain</button>}
-          <div className="flex rounded-lg bg-surface p-0.5">
+        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+          {onOpenAsk && (
+            <button type="button" className="bb-action h-9 gap-1.5 px-3 text-sm" onClick={() => onOpenAsk(captureSelection())} aria-label="Ask BerryBrain about this note" title="Open Ask beside this note; unsaved text is not sent automatically">
+              <Sparkles className="size-4 text-accent" aria-hidden="true" /><span className="hidden sm:inline">Ask BerryBrain</span>
+            </button>
+          )}
+          <div className="bb-segmented" role="group" aria-label="View">
             {(["edit", "preview", "split"] as const).map(m => (
               <button
                 key={m}
-                className={`rounded-md px-2.5 py-1 text-[10px] font-medium transition ${w.viewMode === m ? "bg-panel text-foreground" : "text-muted hover:text-foreground"}`}
+                type="button"
+                aria-pressed={w.viewMode === m}
+                className={m === "split" ? "!hidden md:!inline-flex" : ""}
                 onClick={() => w.setViewMode(m)}
               >
                 {m === "edit" ? t("edit") : m === "preview" ? t("preview") : t("split")}
@@ -553,20 +535,16 @@ export function NoteEditor({
             ))}
           </div>
 
-          <div>
-            <button ref={menuButtonRef} className="bb-icon-button" onClick={toggleNoteMenu} aria-label={t("moreActions")} aria-haspopup="menu" aria-expanded={menuOpen}>
-              <MoreVertical className="size-4" />
-            </button>
-          </div>
+          <button type="button" ref={menuButtonRef} className="bb-icon-button" onClick={toggleNoteMenu} aria-label={t("moreActions")} aria-haspopup="menu" aria-expanded={menuOpen}>
+            <MoreVertical className="size-4" aria-hidden="true" />
+          </button>
 
-          <div className="ml-1 pl-1 border-l border-border/50">
-            <button className="bb-icon-button" onClick={() => w.setRightOpen(!w.rightOpen)} aria-label={t("panel")}>
-              <PanelRight className="size-4" />
-            </button>
-          </div>
+          <button type="button" className="bb-icon-button" onClick={() => w.setRightOpen(!w.rightOpen)} aria-label={t("panel")} aria-pressed={w.rightOpen}>
+            <PanelRight className="size-4" aria-hidden="true" />
+          </button>
 
           {isDirty && (
-            <button className="bb-action ml-1 h-8 px-3 text-xs font-medium" onClick={w.save}>{t("save")}</button>
+            <button type="button" className="bb-action bb-action--primary h-9 px-4 text-sm font-semibold" onClick={w.save}>{t("save")}</button>
           )}
         </div>
       </div>
@@ -575,20 +553,20 @@ export function NoteEditor({
         <>
           <button className="fixed inset-0 z-[80] cursor-default" onClick={() => setMenuOpen(false)} aria-label="Close note actions" />
           <div
-            className="fixed z-[81] w-44 rounded-md border border-border bg-panel py-1"
+            className="bb-popover fixed z-[81] w-52 p-1.5"
             style={{ top: menuPosition.top, left: menuPosition.left }}
             role="menu"
             aria-label="Note actions"
           >
-            <button role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-xs text-muted hover:bg-surface hover:text-foreground" onClick={() => { setMenuOpen(false); void w.download(); }}>
-              <Download className="size-3.5" />
+            <button role="menuitem" className="bb-menu-item" onClick={() => { setMenuOpen(false); void w.download(); }}>
+              <Download className="size-4" aria-hidden="true" />
               Export Markdown
             </button>
-            <button role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-xs text-muted hover:bg-surface hover:text-foreground" onClick={() => { setMenuOpen(false); void w.renameNote(); }}>
-              <Pencil className="size-3.5" />
+            <button role="menuitem" className="bb-menu-item" onClick={() => { setMenuOpen(false); void w.renameNote(); }}>
+              <Pencil className="size-4" aria-hidden="true" />
               Rename note
             </button>
-            <button role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-xs text-danger hover:bg-danger/10" onClick={() => { setMenuOpen(false); void w.deleteActive(); }}>
+            <button role="menuitem" className="bb-menu-item bb-menu-item--danger" onClick={() => { setMenuOpen(false); void w.deleteActive(); }}>
               <Trash2 className="size-3.5" />
               Remove note
             </button>
@@ -614,10 +592,10 @@ export function NoteEditor({
           </button>
           <button
             className="bb-action bb-action--danger px-3 py-1.5 font-medium"
-            onClick={() => {
-              if (window.confirm("Overwrite the newer note with your local draft?")) {
-                void w.resolveSaveConflict("overwrite");
-              }
+            onClick={async () => {
+              if (await askConfirmation({
+                title: "Overwrite the newer note with your local draft?", text: "The version that was saved elsewhere is lost.", action: "Overwrite", danger: true,
+              })) void w.resolveSaveConflict("overwrite");
             }}
           >
             Overwrite latest
@@ -626,7 +604,7 @@ export function NoteEditor({
       )}
 
       {(w.viewMode === "edit" || w.viewMode === "split") && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-border bg-panel px-3 py-2 lg:px-5">
+        <div className="bb-editor-toolbar" role="toolbar" aria-label="Formatting">
           <ToolbarGroup>
             <ToolbarButton icon={<Undo2 />} title="Undo" onClick={undoDraft} />
             <ToolbarButton icon={<Redo2 />} title="Redo" onClick={redoDraft} />
@@ -651,13 +629,13 @@ export function NoteEditor({
             <ToolbarButton icon={<ImageIcon />} title="Image" onClick={() => insertBlock("![alt text](image-url)\n")} />
             <ToolbarButton icon={<Paperclip />} title="Attach file" onClick={() => fileInputRef.current?.click()} />
             <ToolbarButton icon={<Code />} title="Inline code" onClick={() => wrapSelection("`", "`", "code")} />
-            <ToolbarButton icon={<FileCode2 />} title="Code block" onClick={() => insertBlock("```\ncode\n```\n")} />
-            <ToolbarButton icon={<FileCode2 />} title="Mermaid diagram" onClick={() => insertBlock("```mermaid\ngraph TD\n  A[Note] --> B[Insight]\n```\n")} />
-            <ToolbarButton icon={<Code />} title="LaTeX equation" onClick={() => insertBlock("$$\n\\frac{a}{b} = c\n$$\n")} />
+            <ToolbarButton icon={<SquareCode />} title="Code block" onClick={() => insertBlock("```\ncode\n```\n")} />
+            <ToolbarButton icon={<Workflow />} title="Mermaid diagram" onClick={() => insertBlock("```mermaid\ngraph TD\n  A[Note] --> B[Insight]\n```\n")} />
+            <ToolbarButton icon={<Sigma />} title="LaTeX equation" onClick={() => insertBlock("$$\n\\frac{a}{b} = c\n$$\n")} />
             <ToolbarButton icon={<Table />} title="Table" onClick={() => insertBlock("| Column | Value |\n| --- | --- |\n| Example | Text |\n")} />
-            <ToolbarButton icon={<Pilcrow />} title="Horizontal rule" onClick={() => insertBlock("---\n")} />
+            <ToolbarButton icon={<SeparatorHorizontal />} title="Horizontal rule" onClick={() => insertBlock("---\n")} />
           </ToolbarGroup>
-          <div className="ml-auto flex gap-1">
+          <div className="ml-auto flex shrink-0 gap-0.5 pl-1">
             <ToolbarButton icon={<WrapText />} title={lineWrap ? "Disable line wrapping" : "Enable line wrapping"} active={lineWrap} onClick={() => setLineWrap((value) => !value)} />
             <ToolbarButton icon={<Focus />} title={focusMode ? "Exit focus mode" : "Focus mode"} active={focusMode} onClick={() => setFocusMode((value) => !value)} />
           </div>
@@ -676,10 +654,10 @@ export function NoteEditor({
           <Search className="size-4 text-muted" />
           <input className="bb-field h-8 min-w-40 flex-1 text-xs sm:max-w-64" value={findText} onChange={(event) => setFindText(event.target.value)} placeholder="Find in note" autoFocus />
           <input className="bb-field h-8 min-w-40 flex-1 text-xs sm:max-w-64" value={replaceText} onChange={(event) => setReplaceText(event.target.value)} placeholder="Replace with" />
-          <button className="bb-action h-8 px-2.5 text-[11px]" onClick={() => selectFindMatch(-1)}>Previous</button>
-          <button className="bb-action h-8 px-2.5 text-[11px]" onClick={() => selectFindMatch(1)}>Next</button>
-          <button className="bb-action h-8 gap-1.5 px-2.5 text-[11px]" onClick={replaceCurrentMatch}><Replace className="size-3.5" />Replace</button>
-          <button className="bb-action h-8 px-2.5 text-[11px]" onClick={replaceAllMatches}>Replace all</button>
+          <button className="bb-action h-8 px-2.5 text-2xs" onClick={() => selectFindMatch(-1)}>Previous</button>
+          <button className="bb-action h-8 px-2.5 text-2xs" onClick={() => selectFindMatch(1)}>Next</button>
+          <button className="bb-action h-8 gap-1.5 px-2.5 text-2xs" onClick={replaceCurrentMatch}><Replace className="size-3.5" />Replace</button>
+          <button className="bb-action h-8 px-2.5 text-2xs" onClick={replaceAllMatches}>Replace all</button>
         </div>
       )}
 
@@ -719,7 +697,7 @@ export function NoteEditor({
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-panel px-4 py-1.5 font-mono text-[10px] text-muted lg:px-10" aria-label="Document statistics">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-panel px-4 py-1.5 font-mono text-2xs text-muted lg:px-10" aria-label="Document statistics">
         <span>{editorMetrics.words} words</span>
         <span>{editorMetrics.characters} characters</span>
         <span>{editorMetrics.lines} lines</span>
@@ -729,7 +707,9 @@ export function NoteEditor({
 
       <NotePipelineStatus
         progress={pipelineProgress}
-        onOpenMonitor={() => w.setMonitorOpen(true)}
+        apiUrl={w.api}
+        notePath={w.active.path}
+        onOpenMonitor={() => w.setMonitorOpen(true, "jobs")}
       />
 
       <AttachmentsPanel
@@ -748,9 +728,13 @@ export function NoteEditor({
 
 function NotePipelineStatus({
   progress,
+  apiUrl,
+  notePath,
   onOpenMonitor,
 }: {
   progress: NotePipelineProgress | null;
+  apiUrl: string;
+  notePath: string;
   onOpenMonitor: () => void;
 }) {
   if (!progress) return null;
@@ -760,33 +744,43 @@ function NotePipelineStatus({
       ? "Assimilation needs attention"
       : progress.currentStep || "Waiting for cognitive processing";
   const error = progress.errors?.[0];
+  const graph = progress.graphState === "ready"
+    ? "In the graph"
+    : progress.graphState === "enriching"
+      ? "In the graph, knowledge still being added"
+      : progress.graphState === "degraded"
+        ? "In the graph, enrichment needs attention"
+        : "Not in the graph yet";
+  const tone = progress.state === "failed" ? "var(--color-danger)" : progress.state === "degraded" ? "var(--color-warning)" : progress.state === "completed" ? "var(--color-success)" : "var(--color-accent)";
   return (
-    <section className="border-t border-border/50 px-6 py-3 lg:px-10" aria-label="Note assimilation progress">
-      <div className="flex items-center justify-between gap-4 text-[11px]">
-        <div>
-          <p className="font-medium text-foreground">{label}</p>
-          <p className="text-muted">
-            {progress.completed}/{progress.total} stages · {progress.percent}%
-            {progress.estimatedRemainingSeconds != null ? ` · about ${formatDuration(progress.estimatedRemainingSeconds)} remaining` : " · estimating from completed runs"}
+    <section className="bb-note-pipeline" data-state={progress.state} aria-label="Note assimilation progress">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {apiUrl !== "__demo__" && progress.state !== "completed" && <AgentsAtWork apiUrl={apiUrl} notePath={notePath} limit={3} />}
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <span className={`bb-dot ${progress.state === "processing" ? "bb-dot--live" : ""}`} style={{ color: tone }} aria-hidden="true" />
+            {label}
           </p>
-          <p className="mt-0.5 text-muted">
-            Graph: {progress.graphState === "ready" ? "ready" : progress.graphState === "enriching" ? "note visible, knowledge enrichment running" : progress.graphState === "degraded" ? "note visible, enrichment needs attention" : "waiting for source node"}
+          <p className="mt-0.5 text-xs text-muted">
+            {progress.completed}/{progress.total} stages · {progress.percent}%
+            {progress.state !== "completed" && (progress.estimatedRemainingSeconds != null ? ` · about ${formatDuration(progress.estimatedRemainingSeconds)} remaining` : " · estimating from completed runs")}
+            {" · "}{graph}
           </p>
         </div>
         {error && (
-          <button className="bb-action bb-action--danger px-2.5 py-1 font-medium" onClick={onOpenMonitor}>
+          <button type="button" className="bb-action bb-action--danger h-8 px-3 text-sm" onClick={onOpenMonitor}>
             Open Monitor
           </button>
         )}
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-accent/15" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+      <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Assimilation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
         <div
-          className={`h-full rounded-full transition-[width] duration-500 ${progress.state === "failed" ? "bg-danger" : progress.state === "completed" ? "bg-success" : "bg-accent"}`}
-          style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%` }}
+          className="h-full rounded-full transition-[width] duration-500"
+          style={{ width: `${Math.max(0, Math.min(100, progress.percent))}%`, background: tone }}
         />
       </div>
       {error && (
-        <div className="mt-2 text-[11px] text-muted">
+        <div className="mt-2.5 space-y-0.5 text-sm text-muted">
           <p className="font-medium text-danger">{error.message}</p>
           <p>{error.impact}</p>
           <p>{error.action}</p>
@@ -817,11 +811,11 @@ function AttachmentsPanel({
     <div className="border-t border-border/50 px-6 py-3 lg:px-10">
       <div className="mb-2 flex items-center gap-2">
         <h3 className="text-xs font-medium text-muted">Attachments</h3>
-        {status && <span className="text-[11px] text-muted-soft">{status}</span>}
+        {status && <span className="text-2xs text-muted-soft">{status}</span>}
       </div>
       <div className="flex flex-wrap gap-2">
         {attachments.map((attachment) => (
-          <div key={attachment.id} className="flex items-center gap-2 rounded-lg bg-surface px-2.5 py-1.5 text-[11px] text-muted ring-1 ring-border/35">
+          <div key={attachment.id} className="flex items-center gap-2 rounded-lg bg-surface px-2.5 py-1.5 text-2xs text-muted ring-1 ring-border/35">
             <a className="max-w-[220px] truncate hover:text-accent" href={`${apiUrl}${attachment.downloadUrl}`} target="_blank" rel="noreferrer">
               {attachment.filename}
             </a>
@@ -829,7 +823,7 @@ function AttachmentsPanel({
             <span className="text-muted-soft">{formatBytes(attachment.sizeBytes)}</span>
             <select
               aria-label={`Extractor for ${attachment.filename}`}
-              className="rounded border border-border/60 bg-panel px-1 py-0.5 text-[10px] text-foreground"
+              className="rounded border border-border/60 bg-panel px-1 py-0.5 text-2xs text-foreground"
               value={extractors[attachment.id] || "auto"}
               onChange={(event) => setExtractors((current) => ({ ...current, [attachment.id]: event.target.value }))}
             >
@@ -868,7 +862,7 @@ function formatDuration(seconds: number) {
 }
 
 function ToolbarGroup({ children }: { children: ReactNode }) {
-  return <div className="flex gap-0.5 border-r border-border pr-1 last:border-r-0">{children}</div>;
+  return <div className="flex shrink-0 gap-0.5 border-r border-border pr-1 last:border-r-0" role="group">{children}</div>;
 }
 
 function ToolbarButton({ icon, title, onClick, active = false }: { icon: ReactNode; title: string; onClick: () => void; active?: boolean }) {

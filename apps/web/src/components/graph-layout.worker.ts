@@ -49,7 +49,12 @@ self.onmessage = ({ data }: MessageEvent<LayoutMessage>) => {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   physics = new GraphPhysics(data.nodes, data.edges, data);
-  if (!data.settled) physics.prepare(data.still ? 800 : 350);
+  if (!data.settled) {
+    // Nothing is shown until this first answer: most of the way is done here, out of
+    // sight, so that what the screen shows afterwards is only a small calm movement.
+    physics.prepare(data.still ? 800 : 500);
+    if (!data.still) physics.advance(260, performance.now() + 900);
+  }
   if (data.still) {
     physics.advance(400, performance.now() + 2_000);
     publish(true);

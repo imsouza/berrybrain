@@ -1,5 +1,6 @@
 "use client";
 
+import { serverDate, serverTime } from "@/lib/dates";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -7,13 +8,15 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
-  CircleDashed,
   Clock3,
   FileText,
-  Home,
   RefreshCw,
   Wrench,
 } from "lucide-react";
+import { AgentSprite } from "@/components/agents/agent-sprite";
+import { AgentsAtWork } from "@/components/agents/agents-at-work";
+import { summaryText, useAgents } from "@/components/agents/agents-store";
+import { CountUp } from "@/components/ui/count-up";
 import { appPath, getApiUrl } from "@/contexts/workspace-context";
 import { locale, t, tf } from "@/i18n";
 import { jobLabel } from "@/lib/job-labels";
@@ -147,7 +150,7 @@ function humanizeLog(log: Log): string {
 }
 
 function timestamp(value?: string): number {
-  const parsed = value ? Date.parse(value) : Number.NaN;
+  const parsed = serverTime(value);
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
@@ -254,48 +257,55 @@ export default function ActivityPage() {
     return () => { requestRef.current += 1; window.clearInterval(interval); };
   }, [api, loadActivity]);
 
+  const { snapshot: agentsSnapshot } = useAgents(api);
+  const agentByJob = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const agent of agentsSnapshot?.agents ?? []) for (const job of agent.jobs) map.set(`job-${job.id}`, agent.id);
+    return map;
+  }, [agentsSnapshot]);
+
   const filtered = useMemo(
     () => filter === "all" ? activity : activity.filter((item) => item.kind === filter),
     [activity, filter],
   );
 
-  if (loading) return <ActivitySkeleton onHome={() => router.push(appPath("/brain") as Route)} />;
+  if (loading) return <ActivitySkeleton />;
 
   return (
     <div className="flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+        <header className="bb-rise flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <button type="button" className="bb-action mb-3 inline-flex h-8 items-center gap-1.5 px-2.5 text-xs" onClick={() => router.push(appPath("/brain") as Route)}><Home className="size-3.5" />Home</button>
-            <p className="flex items-center gap-2 text-xs font-semibold text-accent"><Activity className="size-4" />Knowledge processing</p>
-            <h1 className="mt-2 text-2xl font-semibold text-foreground">{t("activityTitle")}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{t("activityDesc")}</p>
+            <p className="flex items-center gap-2 text-sm text-muted"><Activity className="size-4 text-accent" aria-hidden="true" />Knowledge processing</p>
+            <h1 className="mt-1 text-[2rem] font-semibold leading-tight tracking-[-0.02em] text-foreground">{t("activityTitle")}</h1>
+            <p className="mt-2 max-w-2xl text-[0.9375rem] leading-6 text-muted">{t("activityDesc")}</p>
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <span className="text-xs text-muted" aria-live="polite">
-              {updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString(locale())}` : "Not updated"}
+            <span className="text-sm text-muted" aria-live="polite">
+              {updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}` : "Not updated"}
             </span>
-            <button type="button" className="bb-action inline-flex h-9 items-center gap-2 px-3 text-xs font-semibold" onClick={() => void loadActivity()} disabled={refreshing}>
-              <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
+            <button type="button" className="bb-action h-9 gap-2 px-3 text-sm" onClick={() => void loadActivity()} disabled={refreshing}>
+              <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
               {refreshing ? "Refreshing" : "Refresh"}
             </button>
           </div>
         </header>
 
-        <section className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Activity overview">
+        <AgentsNow api={api} onOpenLive={() => router.push(appPath("/brain?monitor=live") as Route)} />
+
+        <section className="bb-stagger mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Activity overview">
           <Metric label={t("completedLabel")} value={summary.completed} kind="completed" />
           <Metric label={t("runningLabel")} value={summary.running} kind="running" />
           <Metric label={t("pendingLabel")} value={summary.pending} kind="pending" />
           <Metric label={t("failedLabel")} value={summary.failed} kind="failed" />
         </section>
 
-        <div className="mt-6 flex flex-col gap-3 border-y border-border py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex max-w-full gap-1 overflow-x-auto" aria-label="Activity filter">
+        <div className="sticky top-0 z-10 -mx-1 mt-6 flex flex-col gap-3 bg-background/95 px-1 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="bb-segmented max-w-full overflow-x-auto" role="group" aria-label="Activity filter">
             {(["all", "completed", "running", "pending", "failed", "log"] as const).map((value) => (
               <button
                 type="button"
                 key={value}
-                className={`bb-action h-8 shrink-0 px-3 text-xs font-medium ${filter === value ? "bb-action--active" : ""}`}
                 onClick={() => setFilter(value)}
                 aria-pressed={filter === value}
               >
@@ -303,68 +313,119 @@ export default function ActivityPage() {
               </button>
             ))}
           </div>
-          <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-muted">
+          <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm text-muted">
             <input type="checkbox" className="peer sr-only" checked={technicalMode} onChange={(event) => setTechnicalMode(event.target.checked)} />
             <span className="relative h-5 w-9 rounded-full border border-border bg-surface transition peer-checked:border-accent peer-checked:bg-accent-soft peer-focus-visible:outline peer-focus-visible:outline-3 peer-focus-visible:outline-accent/30 after:absolute after:left-0.5 after:top-0.5 after:size-3.5 after:rounded-full after:bg-muted after:transition-transform peer-checked:after:translate-x-4 peer-checked:after:bg-accent" aria-hidden="true" />
-            <Wrench className="size-4" />Technical details
+            <Wrench className="size-4" aria-hidden="true" />Technical details
           </label>
         </div>
 
         {error && (
-          <div className="mt-4 flex flex-wrap items-center gap-3 border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
-            <AlertCircle className="size-4 shrink-0" />
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
+            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
             <span className="flex-1">{error}</span>
-            <button type="button" className="bb-action h-8 px-3 text-xs" onClick={() => void loadActivity()}>Retry</button>
+            <button type="button" className="bb-action h-8 px-3 text-sm" onClick={() => void loadActivity()}>Retry</button>
           </div>
         )}
 
         {filtered.length === 0 ? (
-          <section className="py-16 text-center" aria-label="Empty activity">
-            <CircleDashed className="mx-auto size-8 text-muted" />
-            <h2 className="mt-4 text-sm font-semibold text-foreground">{t("noActivity")}</h2>
-            <p className="mt-1 text-sm text-muted">{t("writeNotesActivity")}</p>
+          <section className="flex flex-col items-center py-16 text-center" aria-label="Empty activity">
+            <AgentSprite agent="reader" state="idle" />
+            <h2 className="mt-4 text-[0.9375rem] font-semibold text-foreground">{filter === "all" ? t("noActivity") : `Nothing ${filterLabel(filter).toLowerCase()} right now.`}</h2>
+            <p className="mt-1 text-sm text-muted">{filter === "all" ? t("writeNotesActivity") : "Other kinds of activity are under All."}</p>
           </section>
         ) : (
-          <section className="divide-y divide-border" aria-label="Activity stream">
-            {filtered.map((item) => {
-              const meta = activityMeta(item.kind);
-              const Icon = meta.Icon;
-              return (
-                <article key={item.id} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 py-4 sm:grid-cols-[2rem_minmax(0,1fr)_auto]">
-                  <span className={`grid size-8 place-items-center rounded-md border ${meta.iconClass}`} aria-hidden="true"><Icon className={`size-4 ${item.kind === "running" ? "animate-pulse" : ""}`} /></span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-sm font-semibold text-foreground">{item.human}</h2>
-                      <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}>{meta.label}</span>
-                    </div>
-                    {item.noteRef && (
-                      <button type="button" className="mt-1 inline-flex max-w-full items-center gap-1.5 text-xs text-accent hover:text-accent-hover" onClick={() => router.push(appPath(`/brain?note=${encodeURIComponent(item.noteRef || "")}`) as Route)}>
-                        <FileText className="size-3.5 shrink-0" /><span className="truncate">Open source note</span>
-                      </button>
-                    )}
-                    {technicalMode && <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words border-l-2 border-border pl-3 font-mono text-[11px] leading-5 text-muted">{item.technical}</pre>}
-                    {!technicalMode && item.kind === "failed" && item.detail && <p className="mt-1 line-clamp-2 text-xs leading-5 text-danger">{item.detail}</p>}
-                  </div>
-                  <time className="col-start-2 text-xs tabular-nums text-muted sm:col-start-3 sm:row-start-1" dateTime={item.when || undefined}>{formatActivityTime(item.when)}</time>
-                </article>
-              );
-            })}
-          </section>
+          <div aria-label="Activity stream" role="region">
+            {byDay(filtered).map((group) => (
+              <section key={group.label} aria-label={group.label}>
+                <h2 className="pb-1 pt-5 text-sm font-semibold text-foreground">{group.label}</h2>
+                <ol className="bb-timeline">
+                  {group.items.map((item) => {
+                    const meta = activityMeta(item.kind);
+                    const Icon = meta.Icon;
+                    const agent = item.kind === "running" ? agentByJob.get(item.id) : undefined;
+                    return (
+                      <li key={item.id} data-kind={item.kind}>
+                        <span className="bb-timeline__mark" data-kind={item.kind} data-agent={agent ? "" : undefined} aria-hidden="true">
+                          {agent ? <AgentSprite agent={agent} state="working" compact /> : <Icon className="size-4" />}
+                        </span>
+                        <div className="min-w-0 pt-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <h3 className="text-sm font-medium text-foreground">{item.human}</h3>
+                            <span className="flex items-center gap-1.5 text-xs text-muted"><span className="bb-dot" style={{ color: meta.tone }} />{meta.label}</span>
+                          </div>
+                          {item.noteRef && (
+                            <button type="button" className="mt-1 inline-flex max-w-full items-center gap-1.5 text-sm text-accent hover:text-accent-hover hover:underline" onClick={() => router.push(appPath(`/brain?note=${encodeURIComponent(item.noteRef || "")}`) as Route)}>
+                              <FileText className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">Open source note</span>
+                            </button>
+                          )}
+                          {technicalMode && <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] bg-surface px-3 py-2 font-mono text-xs leading-5 text-muted">{item.technical}</pre>}
+                          {!technicalMode && item.kind === "failed" && item.detail && <p className="mt-1 line-clamp-2 text-sm leading-5 text-danger">{item.detail}</p>}
+                        </div>
+                        <time className="pt-2 text-xs tabular-nums text-muted" dateTime={item.when || undefined}>{formatActivityTime(item.when)}</time>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            ))}
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-function ActivitySkeleton({ onHome }: { onHome: () => void }) {
+/** The agents at work now, above the history of what they did. */
+function AgentsNow({ api, onOpenLive }: { api: string; onOpenLive: () => void }) {
+  const { snapshot } = useAgents(api);
+  if (!snapshot) return null;
+  const working = snapshot.agents.filter((agent) => agent.state === "working");
+  return (
+    <section className="bb-card bb-rise mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" aria-label="Agents now">
+      {working.length
+        ? <AgentsAtWork apiUrl={api} limit={8} />
+        : <AgentSprite agent="reader" state="idle" compact className="!h-9 !w-7" />}
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-foreground">{summaryText(snapshot.worker.online, snapshot.working, snapshot.queued)}</p>
+        <p className="text-xs text-muted">{working.length ? working.map((agent) => agent.name).join(", ") : "Click a berry anywhere to see what it does."}</p>
+      </div>
+      <button type="button" className="bb-action h-9 gap-1.5 px-3 text-sm" onClick={onOpenLive}>Live view<span aria-hidden="true">→</span></button>
+    </section>
+  );
+}
+
+/** Groups the stream by day: today, yesterday, then the date. */
+function byDay(items: ActivityItem[]) {
+  const groups: { label: string; items: ActivityItem[] }[] = [];
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  for (const item of items) {
+    const date = serverDate(item.when || undefined);
+    const label = !date || Number.isNaN(date.getTime())
+      ? "Earlier"
+      : date.toDateString() === today.toDateString()
+        ? "Today"
+        : date.toDateString() === yesterday.toDateString()
+          ? "Yesterday"
+          : date.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
+    const last = groups[groups.length - 1];
+    if (last?.label === label) last.items.push(item);
+    else groups.push({ label, items: [item] });
+  }
+  return groups;
+}
+
+function ActivitySkeleton() {
   return (
     <div className="flex-1 overflow-y-auto bg-background" aria-busy="true" aria-label="Loading activity">
-      <div className="mx-auto w-full max-w-6xl animate-pulse px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <button type="button" className="bb-action mb-4 inline-flex h-8 items-center gap-1.5 px-2.5 text-xs" onClick={onHome}><Home className="size-3.5" />Home</button>
-        <div className="h-6 w-44 rounded-md bg-surface" />
-        <div className="mt-3 h-4 w-full max-w-xl rounded-md bg-surface" />
-        <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="h-24 rounded-md border border-border bg-panel" />)}</div>
-        <div className="mt-8 space-y-1 border-y border-border">{[0, 1, 2, 3, 4].map((item) => <div key={item} className="h-16 border-b border-border bg-panel last:border-0" />)}</div>
+      <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
+        <div className="bb-skeleton h-4 w-40" />
+        <div className="bb-skeleton mt-3 h-9 w-72" />
+        <div className="bb-skeleton mt-3 h-4 w-full max-w-xl" />
+        <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((item) => <div key={item} className="bb-skeleton h-24" />)}</div>
+        <div className="mt-8 space-y-3">{[0, 1, 2, 3, 4].map((item) => <div key={item} className="bb-skeleton h-14" />)}</div>
       </div>
     </div>
   );
@@ -372,21 +433,20 @@ function ActivitySkeleton({ onHome }: { onHome: () => void }) {
 
 function Metric({ label, value, kind }: { label: string; value: number; kind: Exclude<ActivityKind, "log"> }) {
   const meta = activityMeta(kind);
-  const Icon = meta.Icon;
   return (
-    <article className="bb-card flex min-h-24 items-center gap-3 p-4">
-      <span className={`grid size-9 shrink-0 place-items-center rounded-md border ${meta.iconClass}`}><Icon className="size-4" /></span>
-      <div className="min-w-0"><strong className="block text-2xl font-semibold tabular-nums text-foreground">{value.toLocaleString()}</strong><span className="block truncate text-xs font-medium text-muted">{label}</span></div>
+    <article className="bb-subcard px-4 py-4">
+      <span className="flex items-center gap-2 text-sm text-muted"><span className={`bb-dot ${kind === "running" && value > 0 ? "bb-dot--live" : ""}`} style={{ color: meta.tone }} aria-hidden="true" />{label}</span>
+      <strong className="mt-1 block text-[1.75rem] font-semibold leading-tight tabular-nums tracking-tight text-foreground"><CountUp value={value} /></strong>
     </article>
   );
 }
 
 function activityMeta(kind: ActivityKind) {
-  if (kind === "completed") return { label: "Completed", Icon: CheckCircle2, iconClass: "border-success/40 bg-success/10 text-success", badgeClass: "bg-success/10 text-foreground" };
-  if (kind === "running") return { label: "Running", Icon: RefreshCw, iconClass: "border-accent/40 bg-accent-soft text-accent", badgeClass: "bg-accent-soft text-accent" };
-  if (kind === "pending") return { label: "Pending", Icon: Clock3, iconClass: "border-border bg-surface text-muted", badgeClass: "bg-surface text-muted" };
-  if (kind === "failed") return { label: "Failed", Icon: AlertCircle, iconClass: "border-danger/40 bg-danger/10 text-danger", badgeClass: "bg-danger/10 text-danger" };
-  return { label: "System", Icon: Activity, iconClass: "border-border bg-panel text-muted", badgeClass: "bg-surface text-muted" };
+  if (kind === "completed") return { label: "Completed", Icon: CheckCircle2, tone: "var(--color-success)" };
+  if (kind === "running") return { label: "Running", Icon: RefreshCw, tone: "var(--color-accent)" };
+  if (kind === "pending") return { label: "Pending", Icon: Clock3, tone: "var(--color-muted-soft)" };
+  if (kind === "failed") return { label: "Failed", Icon: AlertCircle, tone: "var(--color-danger)" };
+  return { label: "System", Icon: Activity, tone: "var(--color-muted-soft)" };
 }
 
 function filterLabel(filter: ActivityFilter): string {
@@ -400,7 +460,7 @@ function filterLabel(filter: ActivityFilter): string {
 
 function formatActivityTime(value: string | null): string {
   if (!value) return "";
-  const date = new Date(value);
+  const date = serverDate(value) || new Date(Number.NaN);
   if (Number.isNaN(date.getTime())) return "";
   const today = new Date();
   return date.toDateString() === today.toDateString()

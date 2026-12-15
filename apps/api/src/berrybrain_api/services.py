@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import struct
 from collections.abc import Callable, Sequence
@@ -45,6 +46,8 @@ from berrybrain_api.models import (
     GraphNodeRecord,
     NoteRecord,
 )
+
+logger = logging.getLogger(__name__)
 
 VALID_CONNECTION_TYPES = {
     "backlink",
@@ -270,14 +273,6 @@ def set_connection_status(
     session.commit()
     session.refresh(conn)
     return conn
-
-
-def delete_connections_for_note(session: Session, note_id: int) -> int:
-    conns = get_connections_for_note(session, note_id)
-    for conn in conns:
-        session.delete(conn)
-    session.commit()
-    return len(conns)
 
 
 def serialize_connection(
@@ -1129,8 +1124,9 @@ def _public_web_research_fallback(query: str, max_results: int = 5) -> list[dict
                     )
                     if len(collected) >= max_results:
                         break
-        except Exception:
-            pass
+        except Exception as exc:
+            # Research goes on with what it has; the log says which source failed.
+            logger.warning("Crossref research failed: %s", type(exc).__name__)
 
     return collected[:max_results]
 
@@ -1158,8 +1154,10 @@ def searxng_search(query: str, searxng_url: str, max_results: int = 5) -> list[d
         ]
         if parsed:
             return parsed
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "SearXNG search failed, using the public fallback: %s", type(exc).__name__
+        )
     return _public_web_research_fallback(query, max_results=max_results)
 
 

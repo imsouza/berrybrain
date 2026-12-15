@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
@@ -61,16 +60,6 @@ class PrepareSemanticGraphRequest(BaseModel):
     dry_run: bool = True
     confirm: bool = False
     batch_size: int = 100
-
-
-def _parse_list(raw: str | None) -> list[Any]:
-    if not raw:
-        return []
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        return []
-    return parsed if isinstance(parsed, list) else []
 
 
 def _contains_technical_terms(*values: Any) -> bool:

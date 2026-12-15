@@ -18,7 +18,7 @@ export function useDialog(open: boolean, container: RefObject<HTMLElement | null
     dialog.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       // A window opened over this one answers first.
-      const windows = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      const windows = document.querySelectorAll(':is([role="dialog"], [role="alertdialog"])[aria-modal="true"]');
       if (windows.length && windows[windows.length - 1] !== dialog) return;
       if (event.key === "Escape") {
         event.preventDefault();

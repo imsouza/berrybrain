@@ -477,10 +477,10 @@ class ConnectionRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     source_note_id: Mapped[int] = mapped_column(
-        ForeignKey("notes.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True
     )
     target_note_id: Mapped[int] = mapped_column(
-        ForeignKey("notes.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("notes.id", ondelete="CASCADE"), nullable=False, index=True
     )
     connection_type: Mapped[str] = mapped_column(String(80), nullable=False)
     confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -542,7 +542,9 @@ class InsightRecord(Base):
     confidence_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )
-    status: Mapped[str] = mapped_column(String(50), nullable=False, default="suggested")
+    status: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="suggested", index=True
+    )
     provider: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     model: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     prompt_version: Mapped[str] = mapped_column(
@@ -731,7 +733,7 @@ class ModelInvocationRecord(Base):
     correlation_id: Mapped[str] = mapped_column(
         String(128), nullable=False, default="", index=True
     )
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
@@ -1271,7 +1273,9 @@ class NotificationRecord(Base):
     related_insight_id: Mapped[int] = mapped_column(Integer, nullable=True)
     related_job_id: Mapped[int] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
-    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
 
 
 class MetricRecord(Base):
