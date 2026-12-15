@@ -2,7 +2,7 @@
 
 All notable BerryBrain changes are documented here.
 
-## Unreleased
+## 1.6.1 - 2026-12-15
 
 - Stop showing "Onboarding status could not be loaded" to accounts other than
   the owner. The first-run tour ends with the setup of the instance, which only

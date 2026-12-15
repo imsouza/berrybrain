@@ -10,7 +10,7 @@ There is no central BerryBrain account, SaaS tenant, billing gate, demo mode, or
 
 ---
 
-![Version](https://img.shields.io/badge/version-1.6.0-blue)
+![Version](https://img.shields.io/badge/version-1.6.1-blue)
 ![Python](https://img.shields.io/badge/python-3.12+-3670A0?logo=python)
 ![Next.js](https://img.shields.io/badge/next.js-15-black?logo=next.js)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.140-009688?logo=fastapi)
@@ -97,6 +97,12 @@ The system is designed around one rule:
 
 ---
 
+## What's New in 1.6.1
+
+- **Accounts other than the owner** no longer see "Onboarding status could not be loaded": the first-run tour, which ends with the setup of the instance, does not open for them, and Settings shows only what changes their own browser.
+- **Several instances on one domain**, each under its own path (`NEXT_PUBLIC_BERRYBRAIN_BASE_PATH`, `NEXT_PUBLIC_BERRYBRAIN_API_URL`), with their own session cookies.
+- **Demonstration and test instances** can sign their owner in by themselves (`BERRYBRAIN_AUTO_SIGN_IN_OWNER`), never in production.
+
 ## What's New in 1.6.0
 
 - **A new interface**: every page and dialog redrawn with one design, one main action per screen, and a **performance mode** in Settings for slower computers.
@@ -125,7 +131,7 @@ The system is designed around one rule:
 - **Interactive Preview Tasks, Bounded Profile Context & Operational Filters**: toggle Markdown task checkboxes (`- [ ]` / `- [x]`) directly from Preview or Split Mode with unsaved-draft conflict protection, configure optional bounded study/language preferences in Settings, and filter Notifications and Activity by category, severity, and vault.
 - **External Architecture Integration Kit**: comprehensive developer guide ([`docs/integrating-berrybrain-architecture.md`](docs/integrating-berrybrain-architecture.md)) and zero-dependency reference clients in Python ([`examples/berrybrain_client.py`](examples/berrybrain_client.py)) and Node.js / ESM ([`examples/berrybrain_client.mjs`](examples/berrybrain_client.mjs)).
 
-See the [release 1.6.0 notes](docs/releases/v1.6.0.md), [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
+See the [release 1.6.1 notes](docs/releases/v1.6.1.md), [release 1.6.0 notes](docs/releases/v1.6.0.md), [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ---
 
