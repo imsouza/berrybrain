@@ -8,6 +8,7 @@ import { useDialog } from "@/lib/use-dialog";
 
 type MeResponse = {
   user?: { email?: string; displayName?: string };
+  isAdmin?: boolean;
 };
 
 type BootstrapResponse = {
@@ -86,6 +87,13 @@ export function OnboardingModal({
       if (!meResponse.ok) return;
       const me = await meResponse.json() as MeResponse;
       if (!me.user) return;
+      // The tour ends with the setup of this instance, which belongs to the owner. Other
+      // accounts are not asked for it: opened from the guide, their tour only closes.
+      if (!me.isAdmin) {
+        setOnboardingCompleted(true);
+        setConfigurationRequired(false);
+        return;
+      }
 
       const settingsResponse = await apiFetch(`${getApiUrl()}/api/v1/settings`);
       if (!settingsResponse.ok) throw new Error("Onboarding status could not be loaded.");

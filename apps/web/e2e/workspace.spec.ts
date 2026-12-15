@@ -136,7 +136,7 @@ test.describe("Public owner entry", () => {
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ needsSetup: false }) }),
     );
     await page.route("**/api/v1/auth/me", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: 1 } }) }),
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ user: { id: 1 }, isAdmin: true }) }),
     );
     await page.goto("/");
     await expect(page.locator("header").getByRole("button", { name: "Logout", exact: true })).toBeVisible();
@@ -474,6 +474,51 @@ test.describe("Authenticated workspace quality", () => {
     await skip.click();
     await expect(page.getByRole("heading", { name: "Capture first, organize later." })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Mode" })).toHaveCount(0);
+  });
+
+  test("does not ask an account other than the owner to set up the instance", async ({ page, context }) => {
+    await authenticate(context);
+    // Another account: signed in, not the owner, and the settings of the instance are refused.
+    await page.route("**/api/v1/auth/me", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ user: { id: 2, email: "member@example.test", displayName: "Member" }, isAdmin: false }),
+    }));
+    let settingsReads = 0;
+    await page.route("**/api/v1/settings", (route) => {
+      settingsReads += 1;
+      return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "Owner access required" }) });
+    });
+    await page.route("**/api/v1/bootstrap", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ configurationGate: { required: false, valid: true } }),
+    }));
+    await page.goto("/brain");
+    await expect(page.getByRole("complementary", { name: "Navigation" })).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(1_500);
+    await expect(page.getByRole("heading", { name: "Capture first, organize later." })).toHaveCount(0);
+    await expect(page.getByText("Onboarding status could not be loaded.")).toHaveCount(0);
+    expect(settingsReads).toBe(0);
+
+    // Opened from the guide, the tour closes without saving anything for the instance.
+    await page.evaluate(() => window.dispatchEvent(new Event("bb:open-tour")));
+    await expect(page.getByRole("heading", { name: "Capture first, organize later." })).toBeVisible();
+    const skip = page.getByRole("button", { name: "Skip" });
+    await expect(skip).toBeEnabled();
+    await skip.click();
+    await expect(page.getByRole("heading", { name: "Capture first, organize later." })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings.getByRole("note")).toContainText("The owner of this BerryBrain sets up");
+    // Only what changes this browser is offered: the instance belongs to the owner.
+    await expect(settings.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(settings.getByRole("heading", { name: "Danger zone" })).toHaveCount(0);
+    await expect(settings.getByRole("button", { name: "Maintenance" })).toHaveCount(0);
+    await settings.getByRole("button", { name: "Performance", exact: true }).click();
+    await expect(settings.getByRole("heading", { name: "Performance mode" })).toBeVisible();
+    await expect(settings.getByRole("heading", { name: "Diagnostics" })).toHaveCount(0);
   });
 
   test("does not flash AI setup while validating an existing configuration", async ({

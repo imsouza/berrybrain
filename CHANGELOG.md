@@ -2,6 +2,15 @@
 
 All notable BerryBrain changes are documented here.
 
+## Unreleased
+
+- Stop showing "Onboarding status could not be loaded" to accounts other than
+  the owner. The first-run tour ends with the setup of the instance, which only
+  the owner can do, so it no longer opens for them, and opened from the guide it
+  just closes. In Settings they see the sections that change their own browser
+  (Appearance, Performance mode, Font and Editor) with a note that the owner sets
+  up the rest.
+
 ## 1.6.0 - 2026-12-15
 
 - Rebuild the landing page as seven screens that tell one story, from the first
