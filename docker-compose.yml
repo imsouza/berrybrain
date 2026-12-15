@@ -7,6 +7,9 @@ services:
       args:
         BERRYBRAIN_PREFETCH_WHISPER_MODEL: ${BERRYBRAIN_PREFETCH_WHISPER_MODEL:-false}
     restart: unless-stopped
+    # No process of the container can gain privileges, even through a setuid program.
+    security_opt:
+      - no-new-privileges:true
     cpus: "${BERRYBRAIN_API_CPUS:-1.0}"
     mem_limit: "${BERRYBRAIN_API_MEMORY:-1g}"
     environment:
@@ -42,6 +45,9 @@ services:
         NEXT_PUBLIC_BERRYBRAIN_BASE_PATH: ${NEXT_PUBLIC_BERRYBRAIN_BASE_PATH:-/berrybrain}
         NEXT_PUBLIC_BERRYBRAIN_ASSET_PREFIX: ${NEXT_PUBLIC_BERRYBRAIN_ASSET_PREFIX:-/berrybrain}
     restart: unless-stopped
+    # No process of the container can gain privileges, even through a setuid program.
+    security_opt:
+      - no-new-privileges:true
     cpus: "${BERRYBRAIN_WEB_CPUS:-1.0}"
     mem_limit: "${BERRYBRAIN_WEB_MEMORY:-1g}"
     env_file:
@@ -68,6 +74,9 @@ services:
       context: .
       dockerfile: apps/worker/Dockerfile
     restart: unless-stopped
+    # No process of the container can gain privileges, even through a setuid program.
+    security_opt:
+      - no-new-privileges:true
     cpus: "${BERRYBRAIN_WORKER_CPUS:-2.0}"
     mem_limit: "${BERRYBRAIN_WORKER_MEMORY:-2g}"
     env_file:
@@ -167,6 +176,9 @@ services:
       - cognitive-advanced
       - full
     restart: unless-stopped
+    # No process of the container can gain privileges, even through a setuid program.
+    security_opt:
+      - no-new-privileges:true
     cpus: "${BERRYBRAIN_HIPPORAG_CPUS:-1.0}"
     mem_limit: "${BERRYBRAIN_HIPPORAG_MEMORY:-512m}"
     environment:
