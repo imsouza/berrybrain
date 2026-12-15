@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -193,7 +192,3 @@ def ontology_class(node_type: str) -> str:
 def ontology_property(edge_type: str) -> str:
     rule = EDGE_RULES.get(edge_type)
     return rule.ontology_property if rule else "bb:unknownRelation"
-
-
-def first_issue(groups: Iterable[list[str]]) -> str:
-    return next((issue for group in groups for issue in group), "")

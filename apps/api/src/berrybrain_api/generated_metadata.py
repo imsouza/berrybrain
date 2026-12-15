@@ -83,22 +83,6 @@ def get_generated_metadata(
     return list(session.execute(query).scalars())
 
 
-def get_generated_metadata_or_404(
-    session: Session,
-    note_id: int,
-    generation_type: str,
-) -> GeneratedMetadataRecord:
-    record = session.execute(
-        select(GeneratedMetadataRecord).where(
-            GeneratedMetadataRecord.note_id == note_id,
-            GeneratedMetadataRecord.generation_type == generation_type,
-        )
-    ).scalar_one_or_none()
-    if record is None:
-        raise HTTPException(status_code=404, detail="Generated metadata not found")
-    return record
-
-
 def delete_generated_metadata(
     session: Session,
     note_id: int,
@@ -116,15 +100,6 @@ def delete_generated_metadata(
         session.delete(record)
     session.commit()
     return count
-
-
-def is_stale(
-    session: Session,
-    note_id: int,
-    current_hash: str,
-) -> list[str]:
-    records = get_generated_metadata(session, note_id)
-    return [r.generation_type for r in records if r.content_hash != current_hash]
 
 
 def resolve_note_id(session: Session, note_path: str) -> int:

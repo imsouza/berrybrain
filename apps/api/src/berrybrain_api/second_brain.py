@@ -2231,25 +2231,6 @@ def _extract_sources_from_notes(session: Session, notes: list[NoteRecord]) -> in
     return count
 
 
-def _extract_graph_node_type(node_type: str) -> str:
-    mapping = {
-        "PARSE_NOTE": "parse",
-        "CLASSIFY_NOTE": "classify",
-        "ASSIMILATE_NOTE": "assimilate",
-        "EXTRACT_CONCEPTS": "concepts",
-        "EXTRACT_CONTEXT": "context",
-        "EXTRACT_ENTITIES": "entities",
-        "DETECT_TOPICS": "topics",
-        "GENERATE_NODE_SUMMARY": "summary",
-        "GENERATE_INFERRED_CONNECTIONS": "connections",
-        "GENERATE_GRAPH_INSIGHTS": "insights",
-        "UPDATE_GRAPH_CLUSTERS": "clusters",
-        "UPDATE_GRAPH_STATS": "stats",
-        "EXPAND_KNOWLEDGE_GRAPH": "graph",
-    }
-    return mapping.get(node_type, node_type)
-
-
 def _dump_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 

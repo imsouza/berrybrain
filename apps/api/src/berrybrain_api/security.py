@@ -640,9 +640,3 @@ def revoke_sessions(session: Session, user_id: int, *, autocommit: bool = True) 
     if autocommit:
         session.commit()
     return len(rows)
-
-
-def secure_compare_env(value: str, expected: str) -> bool:
-    return hmac.compare_digest(
-        (value or "").strip().lower(), (expected or "").strip().lower()
-    )

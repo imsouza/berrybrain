@@ -613,16 +613,6 @@ def _serialize_insight(insight: InsightRecord) -> dict[str, Any]:
     }
 
 
-def _suggested_action(insight_type: str) -> str:
-    return {
-        "knowledge_gap": "Create permanent note",
-        "weak_note": "Strengthen note",
-        "isolated_concept": "Connect concept",
-        "duplicate_content": "Review duplicate",
-        "study_path": "Open suggested path",
-    }.get(insight_type, "Open insight")
-
-
 def _detected_concepts(
     concepts: list[ConceptRecord],
     session: Session,
