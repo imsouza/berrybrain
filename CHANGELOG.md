@@ -2,6 +2,27 @@
 
 All notable BerryBrain changes are documented here.
 
+## 1.6.1 - 2026-12-15
+
+- Stop showing "Onboarding status could not be loaded" to accounts other than
+  the owner. The first-run tour ends with the setup of the instance, which only
+  the owner can do, so it no longer opens for them, and opened from the guide it
+  just closes. In Settings they see the sections that change their own browser
+  (Appearance, Performance mode, Font and Editor) with a note that the owner sets
+  up the rest.
+- Let several instances share one domain, each under its own path. The path the
+  middleware serves comes from `NEXT_PUBLIC_BERRYBRAIN_BASE_PATH` instead of a
+  fixed `/berrybrain`, and the web image takes `NEXT_PUBLIC_BERRYBRAIN_API_URL`
+  at build time so that the browser calls the API of its own instance. The
+  status check of dictation and the Vault diagnostics of the graph now use that
+  address too, and the service worker registers under the configured path.
+  Calls under the path may carry up to 36 MB, like the API.
+- Add `BERRYBRAIN_AUTO_SIGN_IN_OWNER` for demonstration and test instances: a
+  visitor without a session is signed in as the owner when the interface checks
+  the session. It is refused in production. The web image now takes the name of
+  the CSRF cookie at build time (`NEXT_PUBLIC_BERRYBRAIN_CSRF_COOKIE`), so that
+  instances on one domain can each keep a session in the same browser.
+
 ## 1.6.0 - 2026-12-15
 
 - Rebuild the landing page as seven screens that tell one story, from the first

@@ -29,6 +29,7 @@ from berrybrain_api.security import (
     audit_event,
     create_otp,
     create_user_session,
+    get_session_user,
     hash_password,
     login_source,
     new_device_token,
@@ -519,11 +520,43 @@ def verify_2fa(
         }
 
 
+def _sign_in_owner(
+    session, settings, request: Request, response: Response
+) -> tuple[UserRecord, UserSessionRecord] | None:
+    """Open a session for the owner on an instance set to sign visitors in by itself."""
+    if not settings.auto_sign_in_owner or settings.environment.lower() in {
+        "prod",
+        "production",
+    }:
+        return None
+    owner = session.execute(
+        select(UserRecord).where(
+            UserRecord.email == normalize_email(settings.admin_email)
+        )
+    ).scalar_one_or_none()
+    if owner is None:
+        return None
+    locked_until = _as_utc(owner.locked_until)
+    if locked_until and locked_until > datetime.now(UTC):
+        return None
+    session_token, csrf_token, session_record = create_user_session(
+        session, settings, request, owner, remember_me=True
+    )
+    _set_auth_cookies(response, session_token, csrf_token, remember_me=True)
+    audit_event(session, request, "LOGIN_AUTOMATIC", owner, "user", str(owner.id))
+    return owner, session_record
+
+
 @router.get("/auth/me")
-def me(request: Request) -> dict:
+def me(request: Request, response: Response) -> dict:
     settings = get_settings()
     with SessionLocal() as session:
-        user, session_record = require_session_user(session, settings, request)
+        signed_in = get_session_user(session, settings, request) or _sign_in_owner(
+            session, settings, request, response
+        )
+        if signed_in is None:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        user, session_record = signed_in
         is_admin = normalize_email(user.email) == normalize_email(settings.admin_email)
         return {
             "user": _serialize_user(user),

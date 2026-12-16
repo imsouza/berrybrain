@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { appPath } from "@/contexts/workspace-context";
 
 export function PwaRegister() {
   useEffect(() => {
@@ -15,7 +16,9 @@ export function PwaRegister() {
     const localHost = host === "localhost" || host === "127.0.0.1";
     if (!window.isSecureContext && !localHost) return;
 
-    const base = window.location.pathname.startsWith("/berrybrain") ? "/berrybrain" : "";
+    const prefix = appPath("") || "/berrybrain";
+    const { pathname } = window.location;
+    const base = pathname === prefix || pathname.startsWith(`${prefix}/`) ? prefix : "";
     const register = () => {
       navigator.serviceWorker
         .register(base + "/sw.js", { scope: base + "/" })

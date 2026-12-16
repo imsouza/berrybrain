@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     enable_default_owner: bool = False
     default_owner_password: str = ""
     default_owner_force_password_reset: bool = False
+    # A visitor without a session is signed in as the owner. Only for demonstration and
+    # test instances: whoever reaches the address uses the instance and its AI provider.
+    # Refused in production.
+    auto_sign_in_owner: bool = False
     attachment_ocr_executable: str = "tesseract"
     attachment_ocr_language: str = "eng"
     attachment_transcription_executable: str = "faster-whisper"

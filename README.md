@@ -10,7 +10,7 @@ There is no central BerryBrain account, SaaS tenant, billing gate, demo mode, or
 
 ---
 
-![Version](https://img.shields.io/badge/version-1.6.0-blue)
+![Version](https://img.shields.io/badge/version-1.6.1-blue)
 ![Python](https://img.shields.io/badge/python-3.12+-3670A0?logo=python)
 ![Next.js](https://img.shields.io/badge/next.js-15-black?logo=next.js)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.140-009688?logo=fastapi)
@@ -97,6 +97,12 @@ The system is designed around one rule:
 
 ---
 
+## What's New in 1.6.1
+
+- **Accounts other than the owner** no longer see "Onboarding status could not be loaded": the first-run tour, which ends with the setup of the instance, does not open for them, and Settings shows only what changes their own browser.
+- **Several instances on one domain**, each under its own path (`NEXT_PUBLIC_BERRYBRAIN_BASE_PATH`, `NEXT_PUBLIC_BERRYBRAIN_API_URL`), with their own session cookies.
+- **Demonstration and test instances** can sign their owner in by themselves (`BERRYBRAIN_AUTO_SIGN_IN_OWNER`), never in production.
+
 ## What's New in 1.6.0
 
 - **A new interface**: every page and dialog redrawn with one design, one main action per screen, and a **performance mode** in Settings for slower computers.
@@ -125,7 +131,7 @@ The system is designed around one rule:
 - **Interactive Preview Tasks, Bounded Profile Context & Operational Filters**: toggle Markdown task checkboxes (`- [ ]` / `- [x]`) directly from Preview or Split Mode with unsaved-draft conflict protection, configure optional bounded study/language preferences in Settings, and filter Notifications and Activity by category, severity, and vault.
 - **External Architecture Integration Kit**: comprehensive developer guide ([`docs/integrating-berrybrain-architecture.md`](docs/integrating-berrybrain-architecture.md)) and zero-dependency reference clients in Python ([`examples/berrybrain_client.py`](examples/berrybrain_client.py)) and Node.js / ESM ([`examples/berrybrain_client.mjs`](examples/berrybrain_client.mjs)).
 
-See the [release 1.6.0 notes](docs/releases/v1.6.0.md), [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
+See the [release 1.6.1 notes](docs/releases/v1.6.1.md), [release 1.6.0 notes](docs/releases/v1.6.0.md), [release 1.5.3 notes](docs/releases/v1.5.3.md), [release 1.5.2 notes](docs/releases/v1.5.2.md), [release 1.5.1 notes](docs/releases/v1.5.1.md), [release 1.5.0 notes](docs/releases/v1.5.0.md), [architecture integration guide](docs/integrating-berrybrain-architecture.md), [documented REST API](docs/api.md), and [CHANGELOG.md](CHANGELOG.md) for full details.
 
 ---
 
@@ -1235,6 +1241,9 @@ Edit `.env` and set at minimum:
 | `BERRYBRAIN_OWNER_USERNAME` | Login alias for the local owner. Defaults to `admin`; set it before startup to change it. |
 | `BERRYBRAIN_ENABLE_DEFAULT_OWNER` | Creates the default local/dev owner on startup when `true`; blocked in production. |
 | `BERRYBRAIN_DEFAULT_OWNER_PASSWORD` | Default local/dev owner password. Change it before any public exposure. |
+| `BERRYBRAIN_AUTO_SIGN_IN_OWNER` | Signs a visitor without a session in as the owner. Only for demonstration and test instances: whoever reaches the address uses the instance and its AI provider. Refused in production. |
+| `BERRYBRAIN_SESSION_COOKIE_NAME`, `BERRYBRAIN_CSRF_COOKIE_NAME` | Cookie names of the session. Instances that share a domain need different names to keep their sessions apart in one browser; build the web image with `NEXT_PUBLIC_BERRYBRAIN_CSRF_COOKIE` set to the same CSRF name. |
+| `NEXT_PUBLIC_BERRYBRAIN_BASE_PATH`, `NEXT_PUBLIC_BERRYBRAIN_API_URL` | Build-time path of the interface (default `/berrybrain`) and of its API calls (default the root). Instances that share a domain each use their own path for both. |
 | `BERRYBRAIN_INTERNAL_API_URL` | Server-side API origin used by the web proxy. Defaults to `http://api:8000`; use `http://127.0.0.1:8000` when running Web outside Docker. |
 | `BERRYBRAIN_ENV_FILE` | Optional Compose environment file path. Defaults to `.env`; useful for isolated smoke tests or multiple self-hosted instances. |
 | `BERRYBRAIN_DONATION_URL` | Optional donation link shown/documented by the operator; no payment processing is built in. |

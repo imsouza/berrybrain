@@ -46,7 +46,13 @@ const AREA_GROUPS: { label: string; areas: SettingsArea[] }[] = [
 const SettingsFilterContext = createContext<{
   area: SettingsArea;
   query: string;
-}>({ area: "General", query: "" });
+  member: boolean;
+}>({ area: "General", query: "", member: false });
+
+// The sections an account other than the owner can use: they change only this device.
+// The rest configures the instance, and the API keeps it to the owner.
+const MEMBER_SECTIONS = new Set(["Appearance", "Performance mode", "Font", "Editor", "Saving"]);
+const MEMBER_AREAS = new Set<SettingsArea>(["General", "Performance"]);
 
 const SECTION_AREAS: Record<string, SettingsArea[]> = {
   "Setup assistant": ["General", "Monitoring"],
@@ -397,6 +403,8 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [saveStatus, setSaveStatus] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  // Signed in, but not the owner: the settings of the instance are not theirs to change.
+  const [memberView, setMemberView] = useState(false);
   const [providerStatus, setProviderStatus] = useState<AiProviderStatus | null>(null);
   const [activeAiConfiguration, setActiveAiConfiguration] = useState<ActiveAiConfiguration | null>(null);
   const [judgeConfiguration, setJudgeConfiguration] = useState<JudgeConfiguration>(DEFAULT_JUDGE_CONFIGURATION);
@@ -563,6 +571,7 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
         const admin = Boolean(me?.isAdmin);
         if (cancelled) return;
         setIsAdmin(admin);
+        setMemberView(!admin && Boolean(me?.user));
         if (!admin) return;
         return Promise.all([
           fetch(`${apiUrl}/api/v1/settings`, { credentials: "include" }),
@@ -955,7 +964,9 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
               />
             </label>
             <div className="flex gap-1 overflow-x-auto pb-1 sm:block sm:space-y-4 sm:overflow-visible sm:pb-0">
-              {AREA_GROUPS.map((group) => (
+              {AREA_GROUPS.map((group) => ({ ...group, areas: memberView ? group.areas.filter((area) => MEMBER_AREAS.has(area)) : group.areas }))
+                .filter((group) => group.areas.length > 0)
+                .map((group) => (
                 <div key={group.label} className="flex shrink-0 gap-1 sm:block sm:space-y-0.5">
                   <p className="hidden px-2.5 pb-1 text-xs font-medium text-muted-soft sm:block">{group.label}</p>
                   {group.areas.map((area) => (
@@ -975,9 +986,14 @@ export function SettingsPanel({ open, onClose, apiUrl }: { open: boolean; onClos
             </div>
           </nav>
           <SettingsFilterContext.Provider
-            value={{ area: activeArea, query: settingsQuery }}
+            value={{ area: memberView && !MEMBER_AREAS.has(activeArea) ? "General" : activeArea, query: settingsQuery, member: memberView }}
           >
           <div className="min-h-0 overflow-y-auto overscroll-contain px-6 py-2">
+          {memberView && (
+            <p className="mt-4 rounded-[var(--radius-control)] bg-surface px-3.5 py-3 text-sm leading-6 text-muted" role="note">
+              The owner of this BerryBrain sets up its AI, agents and storage. What you change here stays on this browser.
+            </p>
+          )}
           <Section title="Setup assistant" description="Start here when Ask, graph AI, or automatic processing does not behave as expected.">
             <div className="grid gap-2 sm:grid-cols-2">
               {setupItems.map((item) => (
@@ -1514,9 +1530,10 @@ function PerformanceModeChoice() {
 }
 
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
-  const { area, query } = useContext(SettingsFilterContext);
+  const { area, query, member } = useContext(SettingsFilterContext);
   const areas = SECTION_AREAS[title] || ["General"];
   if (!areas.includes(area)) return null;
+  if (member && !MEMBER_SECTIONS.has(title)) return null;
   // The text of a section is read only for a search: it walks all its fields.
   const normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery && !`${title} ${description} ${reactNodeText(children)}`.toLowerCase().includes(normalizedQuery)) {

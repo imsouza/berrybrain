@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiFetch } from "@/contexts/workspace-context";
+import { apiFetch, getApiUrl } from "@/contexts/workspace-context";
 
 type SpeechRecognitionResultLike = {
   length: number;
@@ -152,7 +152,7 @@ export function useVoicePrompt({
     let secureTarget = "";
     if (!window.isSecureContext) {
       try {
-        const response = await apiFetch("/api/v1/status");
+        const response = await apiFetch(`${getApiUrl()}/api/v1/status`);
         const payload = response.ok ? await response.json() : {};
         secureTarget = secureEquivalent(String(payload.public_app_url || ""));
         setSecureUrl(secureTarget);

@@ -44,6 +44,8 @@ services:
       args:
         NEXT_PUBLIC_BERRYBRAIN_BASE_PATH: ${NEXT_PUBLIC_BERRYBRAIN_BASE_PATH:-/berrybrain}
         NEXT_PUBLIC_BERRYBRAIN_ASSET_PREFIX: ${NEXT_PUBLIC_BERRYBRAIN_ASSET_PREFIX:-/berrybrain}
+        NEXT_PUBLIC_BERRYBRAIN_API_URL: ${NEXT_PUBLIC_BERRYBRAIN_API_URL:-}
+        NEXT_PUBLIC_BERRYBRAIN_CSRF_COOKIE: ${NEXT_PUBLIC_BERRYBRAIN_CSRF_COOKIE:-}
     restart: unless-stopped
     # No process of the container can gain privileges, even through a setuid program.
     security_opt:
